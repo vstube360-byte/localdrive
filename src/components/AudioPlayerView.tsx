@@ -724,7 +724,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                       <button
                         onClick={() => onDeleteAudio(track)}
                         className="p-1.5 rounded-xl bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-rose-400 transition-colors"
-                        title="Delete permanently"
+                        title="Move to Trash"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

@@ -904,7 +904,7 @@ export const VideoStreamingView: React.FC<VideoStreamingViewProps> = ({
                         <button
                           onClick={() => onDeleteVideo(video)}
                           className="p-1 rounded text-neutral-500 hover:text-rose-400 hover:bg-neutral-800 transition-colors"
-                          title="Delete permanently"
+                          title="Move to Trash"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>

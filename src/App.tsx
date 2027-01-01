@@ -1531,8 +1531,8 @@ export default function App() {
     });
   }, []);
 
-  // Delete permanently from IndexedDB and browser memory (with confirmation warning)
-  const handleDelete = async (items: VFile[], permanent = true) => {
+  // Delete: moves to Trash when permanent=false; permanently wipes from IndexedDB + memory when permanent=true
+  const handleDelete = async (items: VFile[], permanent = false) => {
     if (items.length === 0) return;
 
     // Helper to gather all descendant item IDs for deleted folders
@@ -1569,7 +1569,7 @@ export default function App() {
         : '';
       const description = `Are you sure you want to permanently delete ${
         count === 1 ? `"${items[0].name}"` : `${count} selected items`
-      }${nestedNote}? This cannot be undone and immediately removes the data from browser storage and memory.`;
+      }${nestedNote} from Trash? This cannot be undone and immediately removes the data from browser storage and memory.`;
 
       setDeleteModalConfig({
         isOpen: true,
@@ -1587,7 +1587,7 @@ export default function App() {
             const remaining = latestFiles.filter(f => !idsToDelete.has(f.id));
             purgeDeletedFromMemory(idsToDelete);
             await updateStorageStats(remaining);
-            showToast(`Deleted ${count} item${count === 1 ? '' : 's'} from browser storage`);
+            showToast(`Permanently deleted ${count} item${count === 1 ? '' : 's'} from browser storage`);
           } catch (err) {
             console.error('Failed to permanently delete files:', err);
             showToast('Failed to delete files from browser storage');
@@ -1606,10 +1606,21 @@ export default function App() {
     });
     const changed = updated.filter(f => itemIds.has(f.id));
     await dbStorage.saveFiles(changed);
+    allFilesRef.current = updated;
     setAllFiles(updated);
     setSelectedIds(new Set());
+    setClipboard(prev => {
+      if (!prev) return null;
+      const remainingItems = prev.items.filter(item => !itemIds.has(item.id));
+      return remainingItems.length === 0 ? null : { ...prev, items: remainingItems };
+    });
+    setPreviewFile(prev => (prev && itemIds.has(prev.id) ? null : prev));
+    setEditorFile(prev => (prev && itemIds.has(prev.id) ? null : prev));
+    setPropertiesFile(prev => (prev && itemIds.has(prev.id) ? null : prev));
+    setRenamingItemId(prev => (prev && itemIds.has(prev) ? null : prev));
+    setCurrentFolderId(prev => (prev && itemIds.has(prev) ? null : prev));
     await updateStorageStats(updated);
-    showToast(`Moved ${items.length} item${items.length === 1 ? '' : 's'} to Bin`);
+    showToast(`Moved ${items.length} item${items.length === 1 ? '' : 's'} to Trash`);
   };
 
   // Restore from Trash
@@ -1795,9 +1806,9 @@ export default function App() {
             selectedIds={selectedIds}
             onSelectAll={handleSelectAll}
             onBatchZip={handleBatchZip}
-            onBatchDelete={(items) => handleDelete(items, true)}
+            onBatchDelete={(items) => handleDelete(items, false)}
             onUploadVideos={handleUploadFiles}
-            onDeleteVideo={(video) => handleDelete([video], true)}
+            onDeleteVideo={(video) => handleDelete([video], false)}
             onToggleFavorite={(video) => handleToggleFavorite([video])}
             onDownloadVideo={(video) => handleBatchDownload([video])}
             onOpenInTab={handleOpenInTab}
@@ -1808,9 +1819,9 @@ export default function App() {
             selectedIds={selectedIds}
             onSelectAll={handleSelectAll}
             onBatchZip={handleBatchZip}
-            onBatchDelete={(items) => handleDelete(items, true)}
+            onBatchDelete={(items) => handleDelete(items, false)}
             onUploadAudio={handleUploadFiles}
-            onDeleteAudio={(audio) => handleDelete([audio], true)}
+            onDeleteAudio={(audio) => handleDelete([audio], false)}
             onToggleFavorite={(audio) => handleToggleFavorite([audio])}
             onDownloadAudio={(audio) => handleBatchDownload([audio])}
             onOpenInTab={handleOpenInTab}
@@ -1896,7 +1907,7 @@ export default function App() {
         items={displayedFiles}
         onNavigate={(f) => setPreviewFile(f)}
         onClose={() => setPreviewFile(null)}
-        onDelete={(f) => handleDelete([f], true)}
+        onDelete={(f) => handleDelete([f], isTrashView)}
       />
 
       {/* CODE & TEXT FILE EDITOR MODAL */}

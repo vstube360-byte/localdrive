@@ -498,12 +498,12 @@ export const FileList: React.FC<FileListProps> = ({
                     <span className="hidden sm:inline">Zip</span>
                   </button>
                   <button
-                    onClick={() => onBatchDelete(selectedItems, true)}
+                    onClick={() => onBatchDelete(selectedItems, false)}
                     className="px-3 py-2 min-h-[40px] rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/70 text-rose-200 text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                    title="Delete permanently"
+                    title="Move to Trash"
                   >
                     <Trash2 className="w-4 h-4" />
-                    <span className="hidden sm:inline">Delete</span>
+                    <span className="hidden sm:inline">Trash</span>
                   </button>
                 </>
               )}
@@ -746,7 +746,7 @@ export const FileList: React.FC<FileListProps> = ({
                     onToggleFavorite={(item) => onToggleFavorite([item])}
                     onDelete={(item, e) => {
                       e.stopPropagation();
-                      onBatchDelete([item], true);
+                      onBatchDelete([item], isTrashView);
                     }}
                     onRenameSubmit={onRenameSubmit}
                     onRenameCancel={onRenameCancel}
@@ -790,7 +790,7 @@ export const FileList: React.FC<FileListProps> = ({
                     onToggleFavorite={(item) => onToggleFavorite([item])}
                     onDelete={(item, e) => {
                       e.stopPropagation();
-                      onBatchDelete([item], true);
+                      onBatchDelete([item], isTrashView);
                     }}
                     onRenameSubmit={onRenameSubmit}
                     onRenameCancel={onRenameCancel}

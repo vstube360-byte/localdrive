@@ -446,11 +446,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
             <button
               id="context-btn-trash"
-              onClick={() => { onClose(); onDelete(activeItems, true); }}
+              onClick={() => { onClose(); onDelete(activeItems, false); }}
               className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-rose-950/60 text-rose-300 text-left min-h-[40px] transition-colors"
             >
               <Trash2 className="w-4 h-4" />
-              <span>Delete permanently</span>
+              <span>Move to Trash</span>
             </button>
           </div>
         </>

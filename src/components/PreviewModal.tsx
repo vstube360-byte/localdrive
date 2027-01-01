@@ -348,7 +348,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({
                 id="preview-btn-delete"
                 onClick={handleDeleteCurrent}
                 className="p-2 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-rose-950/60 min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors"
-                title="Delete permanently"
+                title="Move to Trash"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
