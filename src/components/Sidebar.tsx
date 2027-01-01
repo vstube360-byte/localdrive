@@ -12,10 +12,9 @@ import {
   Code, 
   Archive, 
   HardDrive,
-  Server,
   X
 } from 'lucide-react';
-import { VFile, FileCategory, StorageStats, FtpServerProfile } from '../types';
+import { VFile, FileCategory, StorageStats } from '../types';
 import { formatBytes, getFileCategory, isFolder } from '../utils/fileUtils';
 
 interface SidebarProps {
@@ -25,9 +24,6 @@ interface SidebarProps {
   isStarredView: boolean;
   isRecentView: boolean;
   isTrashView: boolean;
-  isFtpView: boolean;
-  ftpConnectedHost: string | null;
-  savedFtpProfiles: FtpServerProfile[];
   allFiles: VFile[];
   storageStats: StorageStats;
   onSelectAllFiles: () => void;
@@ -35,7 +31,6 @@ interface SidebarProps {
   onSelectStarred: () => void;
   onSelectRecent: () => void;
   onSelectTrash: () => void;
-  onSelectFtp: (profile?: FtpServerProfile) => void;
   onOpenStorageModal: () => void;
 }
 
@@ -46,9 +41,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isStarredView,
   isRecentView,
   isTrashView,
-  isFtpView,
-  ftpConnectedHost,
-  savedFtpProfiles,
   allFiles,
   storageStats,
   onSelectAllFiles,
@@ -56,7 +48,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectStarred,
   onSelectRecent,
   onSelectTrash,
-  onSelectFtp,
   onOpenStorageModal,
 }) => {
   const { activeFileCount, trashedCount, starredCount, categoryCounts } = useMemo(() => {
@@ -96,7 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [allFiles]);
 
-  const isAllActive = !isFtpView && !isTrashView && !isStarredView && !isRecentView && selectedCategory === 'all';
+  const isAllActive = !isTrashView && !isStarredView && !isRecentView && selectedCategory === 'all';
   const usagePercent = storageStats.usage > 0
     ? Math.min(100, Math.max(2, Math.round((storageStats.usage / (storageStats.quota || 1)) * 100)))
     : 0;
@@ -275,7 +266,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <div className="space-y-0.5">
               {categories.map(cat => {
-                const isSelected = selectedCategory === cat.id && !isFtpView && !isTrashView && !isStarredView && !isRecentView;
+                const isSelected = selectedCategory === cat.id && !isTrashView && !isStarredView && !isRecentView;
                 const count = categoryCounts[cat.id] || 0;
                 return (
                   <button
@@ -300,58 +291,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span className={`relative z-10 text-xs font-mono tabular-nums shrink-0 ${isSelected ? 'text-zinc-200' : 'text-zinc-600'}`}>
                       {count}
                     </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Remote FTP Servers */}
-          <div className="space-y-1.5">
-            <div className="px-3 text-[11px] font-medium text-zinc-500">
-              Remote
-            </div>
-            <div className="space-y-0.5">
-              <button
-                id="sidebar-ftp"
-                onClick={() => handleNav(() => onSelectFtp())}
-                className={`relative w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium min-h-[44px] whitespace-nowrap transition-colors ${
-                  isFtpView ? 'text-white' : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/70'
-                }`}
-              >
-                {isFtpView && (
-                  <motion.span
-                    layoutId="sidebar-active-pill"
-                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                    className="absolute inset-0 rounded-lg bg-zinc-800/90"
-                  />
-                )}
-                <span className="relative z-10 flex items-center gap-2.5 min-w-0">
-                  <Server className={`w-4 h-4 shrink-0 ${ftpConnectedHost ? 'text-emerald-400' : isFtpView ? 'text-sky-400' : 'text-zinc-500'}`} />
-                  <span className="truncate">FTP Servers</span>
-                </span>
-                {ftpConnectedHost && (
-                  <span
-                    className="relative z-10 w-2 h-2 rounded-full bg-emerald-400 shrink-0"
-                    title={`Connected to ${ftpConnectedHost}`}
-                  />
-                )}
-              </button>
-
-              {savedFtpProfiles.slice(0, 5).map((profile) => {
-                const isConnected = ftpConnectedHost === profile.host;
-                return (
-                  <button
-                    key={profile.id}
-                    type="button"
-                    onClick={() => handleNav(() => onSelectFtp(profile))}
-                    className="w-full flex items-center justify-between gap-2 pl-9 pr-3 py-2 rounded-lg text-xs text-zinc-500 hover:text-zinc-200 hover:bg-zinc-900/60 min-h-[40px] transition-colors"
-                    title={`${profile.user}@${profile.host}:${profile.port}`}
-                  >
-                    <span className="truncate">{profile.label}</span>
-                    {isConnected && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-                    )}
                   </button>
                 );
               })}

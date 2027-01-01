@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { VFile, ViewMode, SortOption, FileCategory, StorageStats, ContextMenuState, ColorTag, FtpEntry, FtpServerProfile, FtpSessionInfo } from './types';
+import { VFile, ViewMode, SortOption, FileCategory, StorageStats, ContextMenuState, ColorTag } from './types';
 import { Upload, CheckCircle2 } from 'lucide-react';
 import { MotionConfig, motion, AnimatePresence } from 'motion/react';
 import { dbStorage } from './db/indexedDB';
@@ -35,10 +35,8 @@ import { VideoStreamingView } from './components/VideoStreamingView';
 import { AudioPlayerView } from './components/AudioPlayerView';
 import { FilePropertiesModal } from './components/FilePropertiesModal';
 import { NotFoundView } from './components/NotFoundView';
-import { FtpBrowserView } from './components/FtpBrowserView';
 import { ClipboardState } from './types';
 import { computeUrlFromState, parseRouteFromUrl } from './utils/routerUtils';
-import { loadSavedFtpProfiles, saveFtpProfiles } from './utils/ftpClient';
 
 export default function App() {
   // 1. Files & DB state
@@ -132,11 +130,6 @@ export default function App() {
   const [isStarredView, setIsStarredView] = useState<boolean>(false);
   const [isRecentView, setIsRecentView] = useState<boolean>(false);
   const [isTrashView, setIsTrashView] = useState<boolean>(false);
-  const [isFtpView, setIsFtpView] = useState<boolean>(false);
-  const [ftpSession, setFtpSession] = useState<FtpSessionInfo | null>(null);
-  const [ftpEntries, setFtpEntries] = useState<FtpEntry[]>([]);
-  const [savedFtpProfiles, setSavedFtpProfiles] = useState<FtpServerProfile[]>(() => loadSavedFtpProfiles());
-  const [ftpPrefillProfile, setFtpPrefillProfile] = useState<FtpServerProfile | null>(null);
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortOption, setSortOption] = useState<SortOption>({ field: 'updatedAt', order: 'desc' });
@@ -255,8 +248,7 @@ export default function App() {
           setInvalidPath(route.invalidPath || window.location.pathname);
         } else {
           setIsNotFound(false);
-          if (route.isFtpView) setIsFtpView(true);
-          else if (route.isTrashView) setIsTrashView(true);
+          if (route.isTrashView) setIsTrashView(true);
           else if (route.isStarredView) setIsStarredView(true);
           else if (route.isRecentView) setIsRecentView(true);
           else if (route.selectedCategory !== 'all') setSelectedCategory(route.selectedCategory);
@@ -295,8 +287,7 @@ export default function App() {
       previewFile,
       editorFile,
       isNotFound,
-      invalidPath,
-      isFtpView
+      invalidPath
     );
 
     const targetUrl = `${path}${search}`;
@@ -311,7 +302,6 @@ export default function App() {
     isStarredView,
     isRecentView,
     isTrashView,
-    isFtpView,
     currentFolderId,
     folderBreadcrumbs,
     previewFile,
@@ -331,7 +321,6 @@ export default function App() {
         setInvalidPath(route.invalidPath || window.location.pathname);
       } else {
         setIsNotFound(false);
-        setIsFtpView(Boolean(route.isFtpView));
         setIsTrashView(route.isTrashView);
         setIsStarredView(route.isStarredView);
         setIsRecentView(route.isRecentView);
@@ -618,7 +607,6 @@ export default function App() {
   // Navigation handlers
   const handleSelectAllFiles = () => {
     setIsNotFound(false);
-    setIsFtpView(false);
     setSelectedCategory('all');
     setIsStarredView(false);
     setIsRecentView(false);
@@ -629,7 +617,6 @@ export default function App() {
 
   const handleSelectCategory = (category: FileCategory) => {
     setIsNotFound(false);
-    setIsFtpView(false);
     setSelectedCategory(category);
     setIsStarredView(false);
     setIsRecentView(false);
@@ -640,7 +627,6 @@ export default function App() {
 
   const handleSelectStarred = () => {
     setIsNotFound(false);
-    setIsFtpView(false);
     setIsStarredView(true);
     setIsRecentView(false);
     setIsTrashView(false);
@@ -651,7 +637,6 @@ export default function App() {
 
   const handleSelectRecent = () => {
     setIsNotFound(false);
-    setIsFtpView(false);
     setIsRecentView(true);
     setIsStarredView(false);
     setIsTrashView(false);
@@ -663,83 +648,12 @@ export default function App() {
 
   const handleSelectTrash = () => {
     setIsNotFound(false);
-    setIsFtpView(false);
     setIsTrashView(true);
     setIsStarredView(false);
     setIsRecentView(false);
     setSelectedCategory('all');
     setCurrentFolderId(null);
     setSelectedIds(new Set());
-  };
-
-  const handleSelectFtp = (profile?: FtpServerProfile) => {
-    setIsNotFound(false);
-    setIsFtpView(true);
-    setIsTrashView(false);
-    setIsStarredView(false);
-    setIsRecentView(false);
-    setSelectedCategory('all');
-    setSelectedIds(new Set());
-    if (profile) {
-      setFtpPrefillProfile(profile);
-    }
-  };
-
-  const handleSaveFtpProfile = (profile: FtpServerProfile) => {
-    setSavedFtpProfiles(prev => {
-      const idx = prev.findIndex(p => p.id === profile.id);
-      const next = idx >= 0 ? prev.map(p => (p.id === profile.id ? profile : p)) : [profile, ...prev];
-      saveFtpProfiles(next);
-      return next;
-    });
-  };
-
-  const handleDeleteFtpProfile = (id: string) => {
-    setSavedFtpProfiles(prev => {
-      const next = prev.filter(p => p.id !== id);
-      saveFtpProfiles(next);
-      return next;
-    });
-    showToast('Removed saved FTP server');
-  };
-
-  const handleSaveFtpFileToDrive = async (fileName: string, blob: Blob, mimeType: string) => {
-    const now = Date.now();
-    const uniqueName = generateUniqueName(fileName, allFiles, undefined, currentFolderId);
-    let textContent: string | undefined = undefined;
-    const temp: VFile = {
-      id: '',
-      name: uniqueName,
-      mimeType,
-      size: blob.size,
-      createdAt: now,
-      updatedAt: now,
-    };
-    if (isTextOrCode(temp) && blob.size < 2 * 1024 * 1024) {
-      try {
-        textContent = await readBlobAsText(blob);
-      } catch {
-        // ignore text decode errors
-      }
-    }
-    const newFile: VFile = {
-      id: 'file_' + Math.random().toString(36).substring(2, 10) + '_' + now,
-      name: uniqueName,
-      mimeType,
-      type: 'file',
-      size: blob.size,
-      blob,
-      textContent,
-      createdAt: now,
-      updatedAt: now,
-      parentId: currentFolderId,
-      trashed: false,
-    };
-    await dbStorage.saveFile(newFile);
-    const nextFiles = [newFile, ...allFiles];
-    setAllFiles(nextFiles);
-    await updateStorageStats(nextFiles);
-    showToast(`Saved "${uniqueName}" to Drive`);
   };
 
   // Direct toggle for individual item (Checkbox click or Select Mode tap)
@@ -1699,9 +1613,6 @@ export default function App() {
         isStarredView={isStarredView}
         isRecentView={isRecentView}
         isTrashView={isTrashView}
-        isFtpView={isFtpView}
-        ftpConnectedHost={ftpSession?.host || null}
-        savedFtpProfiles={savedFtpProfiles}
         allFiles={allFiles}
         storageStats={storageStats}
         onSelectAllFiles={handleSelectAllFiles}
@@ -1709,7 +1620,6 @@ export default function App() {
         onSelectStarred={handleSelectStarred}
         onSelectRecent={handleSelectRecent}
         onSelectTrash={handleSelectTrash}
-        onSelectFtp={handleSelectFtp}
         onOpenStorageModal={() => setStorageModalOpen(true)}
       />
 
@@ -1752,29 +1662,11 @@ export default function App() {
         )}
         </AnimatePresence>
 
-        {/* View Switch: 404 Error View OR FTP View OR Video View OR Audio Player View OR General File List */}
+        {/* View Switch: 404 Error View OR Video View OR Audio Player View OR General File List */}
         {isNotFound ? (
           <NotFoundView
             invalidPath={invalidPath}
             onGoHome={handleSelectAllFiles}
-          />
-        ) : isFtpView ? (
-          <FtpBrowserView
-            session={ftpSession}
-            entries={ftpEntries}
-            savedProfiles={savedFtpProfiles}
-            selectedProfileToPrefill={ftpPrefillProfile}
-            onClearPrefill={() => setFtpPrefillProfile(null)}
-            onSessionChange={(nextSession, nextEntries) => {
-              setFtpSession(nextSession);
-              setFtpEntries(nextEntries);
-            }}
-            onSaveProfile={handleSaveFtpProfile}
-            onDeleteProfile={handleDeleteFtpProfile}
-            localFiles={allFiles}
-            onSaveToDrive={handleSaveFtpFileToDrive}
-            searchQuery={searchQuery}
-            onToast={showToast}
           />
         ) : selectedCategory === 'video' && !isTrashView && !isStarredView && !isRecentView ? (
           <VideoStreamingView

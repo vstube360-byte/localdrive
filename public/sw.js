@@ -319,9 +319,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Bypass service worker cache for Vite dev server internals and live backend API routes
+  // Bypass service worker cache for Vite dev server internals
   if (
-    url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/@') ||
     url.pathname.includes('/.vite/') ||
     url.pathname.includes('hot-update') ||
