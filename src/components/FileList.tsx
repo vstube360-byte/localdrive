@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { 
   Upload, 
   Archive, 
@@ -12,12 +13,16 @@ import {
   FilePlus,
   FolderPlus,
   Files,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Folder
+  Folder,
+  Search,
+  Clock,
+  ArrowUp,
+  ArrowDown,
+  X
 } from 'lucide-react';
-import { VFile, ViewMode, SortOption } from '../types';
+import { VFile, ViewMode, SortOption, SortField, FileCategory } from '../types';
 import { isFolder } from '../utils/fileUtils';
 import { FileItemCard } from './FileItemCard';
 import { InlineNewItemCard } from './InlineNewItemCard';
@@ -27,6 +32,7 @@ interface FileListProps {
   allFiles: VFile[];
   viewMode: ViewMode;
   sortOption: SortOption;
+  onSortChange?: (sort: SortOption) => void;
   selectedIds: Set<string>;
   isSelectMode: boolean;
   onToggleSelectMode: () => void;
@@ -35,6 +41,12 @@ interface FileListProps {
   onInlineCreateCommit?: (name: string, type: 'file' | 'folder') => void;
   onInlineCreateCancel?: () => void;
   isTrashView: boolean;
+  isStarredView?: boolean;
+  isRecentView?: boolean;
+  selectedCategory?: FileCategory;
+  searchQuery?: string;
+  onClearSearch?: () => void;
+  onClearSelection?: () => void;
   currentFolderId?: string | null;
   folderBreadcrumbs?: VFile[];
   onNavigateFolder?: (folderId: string | null) => void;
@@ -62,11 +74,23 @@ interface FileListProps {
   onMoveItemToFolder?: (draggedItemId: string, targetFolderId: string) => void;
 }
 
+const CATEGORY_LABELS: Record<FileCategory, string> = {
+  all: 'Drive',
+  documents: 'Documents',
+  images: 'Images',
+  audio: 'Audio',
+  video: 'Video',
+  code: 'Code & HTML',
+  archives: 'ZIP Archives',
+  other: 'Other',
+};
+
 export const FileList: React.FC<FileListProps> = ({
   files,
   allFiles,
   viewMode,
   sortOption,
+  onSortChange,
   selectedIds,
   isSelectMode,
   onToggleSelectMode,
@@ -75,6 +99,12 @@ export const FileList: React.FC<FileListProps> = ({
   onInlineCreateCommit,
   onInlineCreateCancel,
   isTrashView,
+  isStarredView = false,
+  isRecentView = false,
+  selectedCategory = 'all',
+  searchQuery = '',
+  onClearSearch,
+  onClearSelection,
   currentFolderId = null,
   folderBreadcrumbs = [],
   onNavigateFolder,
@@ -106,8 +136,30 @@ export const FileList: React.FC<FileListProps> = ({
   const isAllSelected = files.length > 0 && selectedIds.size === files.length;
   const fileCount = files.filter(f => !isFolder(f)).length;
   const folderCount = files.filter(f => isFolder(f)).length;
+  const hasSearch = searchQuery.trim().length > 0;
 
-  // Recursively read dropped items (files and nested folders)
+  const handleHeaderSort = (field: SortField) => {
+    if (!onSortChange) return;
+    if (sortOption.field === field) {
+      onSortChange({
+        field,
+        order: sortOption.order === 'asc' ? 'desc' : 'asc',
+      });
+    } else {
+      onSortChange({
+        field,
+        order: field === 'updatedAt' ? 'desc' : 'asc',
+      });
+    }
+  };
+
+  const renderSortIndicator = (field: SortField) => {
+    if (sortOption.field !== field) return null;
+    return sortOption.order === 'asc'
+      ? <ArrowUp className="w-3 h-3 text-sky-400 shrink-0" />
+      : <ArrowDown className="w-3 h-3 text-sky-400 shrink-0" />;
+  };
+
   const scanFilesAndFolders = async (dataTransfer: DataTransfer): Promise<{ file: File; path: string }[]> => {
     const results: { file: File; path: string }[] = [];
     const items = dataTransfer.items;
@@ -151,7 +203,6 @@ export const FileList: React.FC<FileListProps> = ({
     return results;
   };
 
-  // Drag and drop handlers on full file area
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -172,10 +223,7 @@ export const FileList: React.FC<FileListProps> = ({
     setIsDragOver(false);
 
     if (isTrashView) return;
-
-    if (e.dataTransfer.types.includes('application/x-localcloud-item')) {
-      return;
-    }
+    if (e.dataTransfer.types.includes('application/x-localcloud-item')) return;
 
     try {
       const scanned = await scanFilesAndFolders(e.dataTransfer);
@@ -192,257 +240,433 @@ export const FileList: React.FC<FileListProps> = ({
     }
   };
 
+  // Context-aware empty state copy
+  const getEmptyState = () => {
+    if (hasSearch) {
+      return {
+        icon: <Search className="w-7 h-7 text-zinc-400" />,
+        title: `No matches for "${searchQuery.trim()}"`,
+        description: 'Try a different file name, extension, tag, or clear your search filter.',
+        showActions: false,
+        showClearSearch: true,
+      };
+    }
+    if (isTrashView) {
+      return {
+        icon: <Trash2 className="w-7 h-7 text-zinc-400" />,
+        title: 'Trash is empty',
+        description: 'Deleted files and folders appear here and can be restored anytime.',
+        showActions: false,
+        showClearSearch: false,
+      };
+    }
+    if (isStarredView) {
+      return {
+        icon: <Star className="w-7 h-7 text-amber-400" />,
+        title: 'No starred items yet',
+        description: 'Star important files or folders for quick access here.',
+        showActions: false,
+        showClearSearch: false,
+      };
+    }
+    if (isRecentView) {
+      return {
+        icon: <Clock className="w-7 h-7 text-zinc-400" />,
+        title: 'No recent files',
+        description: 'Files you upload or create will show up here sorted by modification time.',
+        showActions: true,
+        showClearSearch: false,
+      };
+    }
+    if (selectedCategory !== 'all') {
+      return {
+        icon: <Files className="w-7 h-7 text-zinc-400" />,
+        title: `No ${CATEGORY_LABELS[selectedCategory].toLowerCase()} yet`,
+        description: `Upload ${CATEGORY_LABELS[selectedCategory].toLowerCase()} files or drop them anywhere to store them offline.`,
+        showActions: true,
+        showClearSearch: false,
+      };
+    }
+    if (currentFolderId) {
+      return {
+        icon: <Folder className="w-7 h-7 text-amber-400" />,
+        title: 'This folder is empty',
+        description: 'Drop files here, upload from your device, or create a new file or subfolder.',
+        showActions: true,
+        showClearSearch: false,
+      };
+    }
+    return {
+      icon: <Files className="w-7 h-7 text-zinc-300" />,
+      title: 'Your drive is empty',
+      description: 'Upload files from your device, drop them anywhere, or create a new file.',
+      showActions: true,
+      showClearSearch: false,
+    };
+  };
+
+  const emptyState = getEmptyState();
+
+  const renderHeaderTitle = () => {
+    if (hasSearch) {
+      return (
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-sm font-semibold text-zinc-100 truncate">
+            Results for &ldquo;{searchQuery.trim()}&rdquo;
+          </span>
+          {onClearSearch && (
+            <button
+              onClick={onClearSearch}
+              className="text-xs text-sky-400 hover:text-sky-300 whitespace-nowrap shrink-0"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    if (isTrashView) {
+      return <span className="text-sm font-semibold text-zinc-100">Trash</span>;
+    }
+    if (isStarredView) {
+      return <span className="text-sm font-semibold text-zinc-100">Starred</span>;
+    }
+    if (isRecentView) {
+      return <span className="text-sm font-semibold text-zinc-100">Recent</span>;
+    }
+    if (selectedCategory !== 'all' && folderBreadcrumbs.length === 0) {
+      return (
+        <span className="text-sm font-semibold text-zinc-100">
+          {CATEGORY_LABELS[selectedCategory]}
+        </span>
+      );
+    }
+
+    return (
+      <div className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar">
+        {folderBreadcrumbs.length > 0 && onNavigateBack && (
+          <button
+            onClick={onNavigateBack}
+            className="p-1 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors mr-0.5 shrink-0"
+            title="Go back"
+            aria-label="Go back"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        )}
+
+        <button
+          onClick={() => onNavigateFolder && onNavigateFolder(null)}
+          className={`px-1.5 py-0.5 rounded-md hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 ${
+            folderBreadcrumbs.length === 0
+              ? 'text-sm font-semibold text-zinc-100'
+              : 'text-xs font-medium text-zinc-400 hover:text-zinc-100'
+          }`}
+        >
+          Drive
+        </button>
+
+        {folderBreadcrumbs.map((folder, index) => {
+          const isLast = index === folderBreadcrumbs.length - 1;
+          return (
+            <React.Fragment key={folder.id}>
+              <ChevronRight className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
+              <button
+                onClick={() => onNavigateFolder && onNavigateFolder(folder.id)}
+                className={`px-1.5 py-0.5 rounded-md hover:bg-zinc-800 transition-colors truncate max-w-[160px] sm:max-w-[220px] flex items-center gap-1.5 ${
+                  isLast
+                    ? 'text-sm font-semibold text-zinc-100'
+                    : 'text-xs font-medium text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                <span className="truncate">{folder.name}</span>
+              </button>
+            </React.Fragment>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
-    <div 
+    <div
       id="file-list-container"
-      className={`flex-1 flex flex-col min-w-0 bg-neutral-950 overflow-hidden relative select-none ${
-        isDragOver ? 'ring-2 ring-sky-500 bg-sky-950/20' : ''
+      className={`flex-1 flex flex-col min-w-0 bg-zinc-950 overflow-hidden relative select-none ${
+        isDragOver ? 'ring-2 ring-sky-500/80' : ''
       }`}
       onContextMenu={onBlankContextMenu}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {/* Folder Navigation & Breadcrumbs Bar */}
-      {!isTrashView && (folderBreadcrumbs.length > 0 || currentFolderId) && (
-        <div className="flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-neutral-900/60 border-b border-neutral-800/80 text-xs text-neutral-300 shrink-0 overflow-x-auto no-scrollbar">
-          {onNavigateBack && (
-            <button
-              onClick={onNavigateBack}
-              className="p-1 rounded-lg hover:bg-neutral-800 text-neutral-400 hover:text-white transition-colors mr-1"
-              title="Back"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-          )}
-
-          <button
-            onClick={() => onNavigateFolder && onNavigateFolder(null)}
-            className={`px-2 py-1 rounded-lg hover:bg-neutral-800 transition-colors flex items-center gap-1 ${
-              !currentFolderId ? 'font-semibold text-white bg-neutral-800' : 'text-neutral-400'
-            }`}
+      {/* Drag & Drop Overlay */}
+      <AnimatePresence>
+        {isDragOver && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            className="absolute inset-0 z-30 bg-zinc-950/90 backdrop-blur-sm border-2 border-dashed border-sky-500/70 flex flex-col items-center justify-center pointer-events-none"
           >
-            <span>Drive</span>
-          </button>
+            <motion.div
+              initial={{ scale: 0.94, y: 6 }}
+              animate={{ scale: 1, y: 0 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+              className="flex flex-col items-center"
+            >
+              <Upload className="w-10 h-10 text-sky-400 mb-3" />
+              <h3 className="text-base font-semibold text-white mb-1">Drop files or folders here</h3>
+              <p className="text-xs text-zinc-400">Saved locally into the current directory</p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-          {folderBreadcrumbs.map((folder, index) => {
-            const isLast = index === folderBreadcrumbs.length - 1;
-            return (
-              <React.Fragment key={folder.id}>
-                <ChevronRight className="w-3.5 h-3.5 text-neutral-600 shrink-0" />
-                <button
-                  onClick={() => onNavigateFolder && onNavigateFolder(folder.id)}
-                  className={`px-2 py-1 rounded-lg hover:bg-neutral-800 transition-colors truncate max-w-[150px] sm:max-w-[200px] flex items-center gap-1.5 ${
-                    isLast ? 'font-semibold text-white bg-neutral-800' : 'text-neutral-400'
-                  }`}
-                >
-                  <Folder className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="truncate">{folder.name}</span>
-                </button>
-              </React.Fragment>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Drag & Drop Visual Overlay */}
-      {isDragOver && (
-        <div className="absolute inset-0 z-30 bg-sky-950/85 backdrop-blur-sm border-2 border-dashed border-sky-400 flex flex-col items-center justify-center pointer-events-none animate-in fade-in duration-150">
-          <Upload className="w-12 h-12 text-sky-400 animate-bounce mb-3" />
-          <h3 className="text-base sm:text-lg font-bold text-white mb-1">Drop Files or Entire Folders Here</h3>
-          <p className="text-xs text-sky-200">Automatically uploads to your active directory</p>
-        </div>
-      )}
-
-      {/* Sticky Action Sub-Bar */}
-      <div className="px-3 sm:px-4 py-2 border-b border-neutral-800/80 bg-neutral-950/90 backdrop-blur-sm flex items-center justify-between gap-2 shrink-0 select-none">
-        {/* Left: Count / Mode */}
-        <div className="flex items-center gap-2 text-xs text-neutral-400 min-w-0">
-          {isTrashView ? (
-            <span className="font-semibold text-rose-400 flex items-center gap-1.5">
-              <Trash2 className="w-3.5 h-3.5" />
-              Trash Bin ({files.length})
-            </span>
-          ) : (
-            <div className="flex items-center gap-2 font-mono text-[11px] truncate">
-              {folderCount > 0 && (
-                <span className="flex items-center gap-1 text-neutral-300">
-                  <Folder className="w-3.5 h-3.5 text-amber-400" />
-                  {folderCount} {folderCount === 1 ? 'folder' : 'folders'}
-                </span>
-              )}
-              {folderCount > 0 && fileCount > 0 && <span>&bull;</span>}
-              {fileCount > 0 && (
-                <span>{fileCount} {fileCount === 1 ? 'file' : 'files'}</span>
-              )}
-              {files.length === 0 && <span>Empty Directory</span>}
-            </div>
-          )}
-        </div>
-
-        {/* Right: Quick Batch Selection Toolbar if items selected */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {selectedIds.size > 0 ? (
-            <div className="flex items-center gap-1 sm:gap-2 animate-in fade-in duration-100">
-              <span className="text-xs font-mono text-sky-400 font-semibold px-2 py-0.5 rounded-md bg-sky-950 border border-sky-800">
+      {/* Contextual View Header / Breadcrumb + Single Selection Toolbar */}
+      <div className="px-3 sm:px-5 py-2.5 border-b border-zinc-800/80 bg-zinc-950 flex items-center justify-between gap-3 shrink-0 min-h-[50px] overflow-hidden">
+        <AnimatePresence mode="wait" initial={false}>
+        {selectedIds.size > 0 ? (
+          <motion.div
+            key="selection-bar"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 6 }}
+            transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+            className="flex-1 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar"
+          >
+            <div className="flex items-center gap-2.5 shrink-0">
+              <span className="text-xs font-semibold text-sky-400 tabular-nums whitespace-nowrap">
                 {selectedIds.size} selected
               </span>
-
+              <span className="text-zinc-700" aria-hidden="true">·</span>
               <button
                 id="btn-select-all"
                 onClick={() => onSelectAll(!isAllSelected)}
-                className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-white text-xs flex items-center gap-1.5 transition-colors"
-                title={isAllSelected ? 'Deselect All' : 'Select All'}
+                className="text-xs text-zinc-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap"
               >
-                {isAllSelected ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{isAllSelected ? 'Deselect All' : 'Select All'}</span>
+                {isAllSelected ? <CheckSquare className="w-3.5 h-3.5 text-sky-400" /> : <Square className="w-3.5 h-3.5 text-zinc-500" />}
+                <span>{isAllSelected ? 'Deselect all' : 'Select all'}</span>
               </button>
+            </div>
 
+            <div className="flex items-center gap-1.5 shrink-0">
               {isTrashView ? (
                 <>
                   <button
                     onClick={() => onBatchRestore(selectedItems)}
-                    className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-white text-xs flex items-center gap-1.5 transition-colors"
-                    title="Restore Selected"
+                    className="px-3 py-2 min-h-[40px] rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 hover:text-white text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    title="Restore selected"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-white" />
-                    <span className="hidden md:inline">Restore</span>
+                    <RotateCcw className="w-4 h-4" />
+                    <span className="hidden sm:inline">Restore</span>
                   </button>
                   <button
                     onClick={() => onBatchDelete(selectedItems, true)}
-                    className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-800 text-rose-200 text-xs flex items-center gap-1.5 transition-colors"
-                    title="Delete Permanently"
+                    className="px-3 py-2 min-h-[40px] rounded-lg bg-rose-950/70 hover:bg-rose-900/80 border border-rose-800/80 text-rose-200 text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    title="Delete permanently"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">Delete Perm</span>
+                    <Trash2 className="w-4 h-4" />
+                    <span className="hidden sm:inline">Delete permanently</span>
                   </button>
                 </>
               ) : (
                 <>
                   <button
                     onClick={() => onToggleFavorite(selectedItems)}
-                    className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-white text-xs flex items-center gap-1.5 transition-colors"
-                    title="Favorite Selected"
+                    className="px-3 py-2 min-h-[40px] rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 hover:text-white text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    title="Toggle star"
                   >
-                    <Star className="w-3.5 h-3.5 text-amber-400" />
-                    <span className="hidden md:inline">Favorite</span>
+                    <Star className="w-4 h-4 text-amber-400" />
+                    <span className="hidden sm:inline">Star</span>
                   </button>
                   <button
                     onClick={() => onBatchDownload(selectedItems)}
-                    className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-white text-xs flex items-center gap-1.5 transition-colors"
-                    title="Download Selected"
+                    className="px-3 py-2 min-h-[40px] rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 hover:text-white text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    title="Download selected"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">Download</span>
+                    <Download className="w-4 h-4 text-sky-400" />
+                    <span className="hidden sm:inline">Download</span>
                   </button>
                   <button
                     onClick={() => onBatchZip(selectedItems)}
-                    className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-white text-xs flex items-center gap-1.5 transition-colors"
-                    title="Zip Selected"
+                    className="px-3 py-2 min-h-[40px] rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 hover:text-white text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                    title="Compress to ZIP"
                   >
-                    <Archive className="w-3.5 h-3.5 text-amber-400" />
-                    <span className="hidden md:inline">Zip</span>
+                    <Archive className="w-4 h-4 text-amber-400" />
+                    <span className="hidden sm:inline">Zip</span>
                   </button>
                   <button
                     onClick={() => onBatchDelete(selectedItems, false)}
-                    className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-neutral-900 hover:bg-rose-950/80 border border-neutral-800 hover:border-rose-800 text-neutral-400 hover:text-rose-200 text-xs flex items-center gap-1.5 transition-colors"
+                    className="px-3 py-2 min-h-[40px] rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/70 text-rose-200 text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors"
                     title="Move to Trash"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">Trash</span>
+                    <Trash2 className="w-4 h-4" />
+                    <span className="hidden sm:inline">Trash</span>
                   </button>
                 </>
               )}
-            </div>
-          ) : (
-            <div className="flex items-center gap-1 sm:gap-2">
-              <button
-                onClick={onNewFile}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white text-xs transition-colors"
-                title="Create New File (Inline)"
-              >
-                <FilePlus className="w-3.5 h-3.5 text-sky-400" />
-                <span className="hidden sm:inline">New File</span>
-              </button>
-              {onNewFolder && (
+
+              {(onClearSelection || isSelectMode) && (
                 <button
-                  onClick={onNewFolder}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 hover:text-white text-xs transition-colors"
-                  title="Create New Folder (Inline)"
+                  onClick={() => {
+                    onClearSelection?.();
+                    if (isSelectMode) onToggleSelectMode();
+                  }}
+                  className="p-2 min-w-[40px] min-h-[40px] rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors"
+                  title="Clear selection (Esc)"
+                  aria-label="Clear selection"
                 >
-                  <FolderPlus className="w-3.5 h-3.5 text-amber-400" />
-                  <span className="hidden sm:inline">New Folder</span>
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
-          )}
-        </div>
-      </div>
-
-      {/* Trash View Notification Banner */}
-      {isTrashView && files.length > 0 && (
-        <div className="mx-3 sm:mx-4 mt-2 px-3.5 py-2 rounded-2xl bg-rose-950/40 border border-rose-800/60 flex items-center justify-between text-xs text-rose-200">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>Items in trash are stored safely and can be restored anytime.</span>
-          </div>
-          <button
-            onClick={onEmptyTrash}
-            className="px-2.5 py-1 rounded-xl bg-rose-900 hover:bg-rose-800 text-white text-[11px] font-semibold transition-colors shrink-0"
+          </motion.div>
+        ) : (
+          <motion.div
+            key="header-bar"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+            className="flex-1 flex items-center justify-between gap-3 min-w-0"
           >
-            Empty Trash
-          </button>
-        </div>
-      )}
-
-      {/* Main Files Area */}
-      <div 
-        id="file-list-scrollable"
-        className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 pb-24 sm:pb-16"
-      >
-        {files.length === 0 && !inlineCreatingType ? (
-          // Empty State
-          <div className="h-full min-h-[280px] sm:min-h-[360px] flex flex-col items-center justify-center text-center p-6 sm:p-8 border-2 border-dashed border-neutral-800 rounded-3xl">
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-neutral-900 border border-neutral-800 text-neutral-400 flex items-center justify-center mb-3 sm:mb-4 shadow-lg">
-              {isTrashView ? <Trash2 className="w-7 h-7 sm:w-8 sm:h-8 text-neutral-400" /> : <Files className="w-7 h-7 sm:w-8 sm:h-8 text-neutral-300" />}
+            <div className="flex items-center gap-2.5 min-w-0">
+              {renderHeaderTitle()}
+              {files.length > 0 && (
+                <span className="hidden sm:inline text-xs text-zinc-500 font-mono tabular-nums whitespace-nowrap shrink-0">
+                  {folderCount > 0 && `${folderCount} ${folderCount === 1 ? 'folder' : 'folders'}`}
+                  {folderCount > 0 && fileCount > 0 && ' · '}
+                  {fileCount > 0 && `${fileCount} ${fileCount === 1 ? 'file' : 'files'}`}
+                </span>
+              )}
             </div>
 
-            <h3 className="text-sm sm:text-base font-semibold text-neutral-100 mb-1">
-              {isTrashView ? 'Trash is Empty' : 'No Files in Drive'}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {files.length > 0 && (
+                <button
+                  id="btn-toggle-select-mode"
+                  onClick={onToggleSelectMode}
+                  className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border text-xs font-medium whitespace-nowrap transition-colors ${
+                    isSelectMode
+                      ? 'bg-sky-500/20 border-sky-500/60 text-sky-300'
+                      : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300 hover:text-white'
+                  }`}
+                  title={isSelectMode ? 'Exit select mode' : 'Select multiple items'}
+                >
+                  <CheckSquare className={`w-4 h-4 ${isSelectMode ? 'text-sky-400' : 'text-zinc-400'}`} />
+                  <span className="hidden sm:inline">{isSelectMode ? 'Done' : 'Select'}</span>
+                </button>
+              )}
+              {!isTrashView && (
+                <>
+                  <button
+                    onClick={onNewFile}
+                    className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white text-xs whitespace-nowrap transition-colors"
+                    title="New file"
+                  >
+                    <FilePlus className="w-4 h-4 text-sky-400" />
+                    <span className="hidden sm:inline">New file</span>
+                  </button>
+                  {onNewFolder && (
+                    <button
+                      onClick={onNewFolder}
+                      className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white text-xs whitespace-nowrap transition-colors"
+                      title="New folder"
+                    >
+                      <FolderPlus className="w-4 h-4 text-amber-400" />
+                      <span className="hidden sm:inline">New folder</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </motion.div>
+        )}
+        </AnimatePresence>
+      </div>
+
+      {/* Trash Banner */}
+      <AnimatePresence>
+        {isTrashView && files.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="mx-3 sm:mx-5 mt-3 px-3.5 py-2.5 rounded-lg bg-rose-950/35 border border-rose-800/50 flex items-center justify-between gap-3 text-xs text-rose-200"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span className="truncate">Items in Trash can be restored until permanently deleted.</span>
+            </div>
+            <button
+              onClick={onEmptyTrash}
+              className="px-3 py-1 rounded-md bg-rose-900/90 hover:bg-rose-800 text-white text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
+            >
+              Empty Trash
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Main Files Area */}
+      <div
+        id="file-list-scrollable"
+        className="flex-1 min-h-0 overflow-y-auto touch-scroll safe-pb px-3 sm:px-5 py-4 pb-28 sm:pb-20"
+      >
+        {files.length === 0 && !inlineCreatingType ? (
+          <div className="h-full min-h-[280px] sm:min-h-[360px] flex flex-col items-center justify-center text-center p-6 sm:p-8 border border-dashed border-zinc-800 rounded-2xl">
+            <div className="w-14 h-14 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-4">
+              {emptyState.icon}
+            </div>
+
+            <h3 className="text-sm sm:text-base font-semibold text-zinc-100 mb-1.5">
+              {emptyState.title}
             </h3>
 
-            <p className="text-xs text-neutral-400 max-w-sm mb-5 sm:mb-6 leading-relaxed">
-              {isTrashView
-                ? 'Deleted files will appear here.'
-                : 'Upload files from your device, drop them anywhere, or create a new file.'}
+            <p className="text-xs text-zinc-400 max-w-sm mb-6 leading-relaxed">
+              {emptyState.description}
             </p>
 
-            {!isTrashView && (
-              <div className="flex items-center gap-2 sm:gap-3 flex-wrap justify-center">
+            {emptyState.showClearSearch && onClearSearch && (
+              <button
+                onClick={onClearSearch}
+                className="px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold min-h-[40px] transition-colors"
+              >
+                Clear search
+              </button>
+            )}
+
+            {emptyState.showActions && (
+              <div className="flex items-center gap-2.5 flex-wrap justify-center">
                 <button
                   id="empty-state-upload"
                   onClick={onTriggerUpload}
-                  className="flex items-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-white hover:bg-neutral-200 active:bg-neutral-300 text-neutral-950 text-xs font-semibold shadow-sm min-h-[40px] sm:min-h-[44px] transition-all active:scale-[0.98]"
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold min-h-[40px] transition-colors"
                 >
-                  <Upload className="w-4 h-4 text-neutral-950" />
-                  <span>Upload Files</span>
+                  <Upload className="w-4 h-4" />
+                  <span>Upload files</span>
                 </button>
                 <button
                   id="empty-state-new-file"
                   onClick={onNewFile}
-                  className="flex items-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 active:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold min-h-[40px] sm:min-h-[44px] transition-all active:scale-[0.98]"
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-medium min-h-[40px] transition-colors"
                 >
                   <FilePlus className="w-4 h-4 text-sky-400" />
-                  <span>New File</span>
+                  <span>New file</span>
                 </button>
-                <button
-                  id="empty-state-new-folder"
-                  onClick={() => { if (onNewFolder) onNewFolder(); else onNewFile(); }}
-                  className="flex items-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 active:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold min-h-[40px] sm:min-h-[44px] transition-all active:scale-[0.98]"
-                >
-                  <FolderPlus className="w-4 h-4 text-amber-400" />
-                  <span>New Folder</span>
-                </button>
+                {onNewFolder && (
+                  <button
+                    id="empty-state-new-folder"
+                    onClick={onNewFolder}
+                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-medium min-h-[40px] transition-colors"
+                  >
+                    <FolderPlus className="w-4 h-4 text-amber-400" />
+                    <span>New folder</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -450,27 +674,48 @@ export const FileList: React.FC<FileListProps> = ({
           <>
             {/* LIST VIEW */}
             {viewMode === 'list' && (
-              <div className="space-y-1.5">
-                {/* List Header */}
-                <div className="flex items-center justify-between px-3 sm:px-4 py-1.5 text-[11px] font-bold text-neutral-400 uppercase tracking-wider border-b border-neutral-800 mb-2 select-none">
-                  <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
+              <div className="space-y-1">
+                {/* Clickable Sortable List Header */}
+                <div className="flex items-center justify-between px-3 py-2 text-xs font-medium text-zinc-500 border-b border-zinc-800/80 mb-1.5 select-none">
+                  <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
                     <button
                       onClick={() => onSelectAll(!isAllSelected)}
-                      className="hover:text-white shrink-0"
+                      className="w-9 h-9 -ml-1.5 rounded-lg flex items-center justify-center hover:text-white hover:bg-zinc-800/60 shrink-0 transition-colors"
                       title={isAllSelected ? 'Deselect all' : 'Select all'}
+                      aria-label={isAllSelected ? 'Deselect all' : 'Select all'}
                     >
-                      {isAllSelected ? <CheckSquare className="w-4 h-4 text-white" /> : <Square className="w-4 h-4 text-neutral-500" />}
+                      {isAllSelected ? <CheckSquare className="w-4 h-4 text-sky-400" /> : <Square className="w-4 h-4 text-zinc-600" />}
                     </button>
-                    <span className="truncate">File Name</span>
+                    <button
+                      type="button"
+                      onClick={() => handleHeaderSort('name')}
+                      className={`flex items-center gap-1 min-h-[36px] hover:text-zinc-200 transition-colors ${sortOption.field === 'name' ? 'text-zinc-200' : ''}`}
+                    >
+                      <span>Name</span>
+                      {renderSortIndicator('name')}
+                    </button>
                   </div>
                   <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-                    <span className="hidden md:inline">Modified</span>
-                    <span className="w-14 sm:w-16 text-right">Size</span>
-                    <span className="w-24 sm:w-28 text-right">Actions</span>
+                    <button
+                      type="button"
+                      onClick={() => handleHeaderSort('updatedAt')}
+                      className={`hidden md:flex items-center justify-end gap-1 w-28 min-h-[36px] hover:text-zinc-200 transition-colors ${sortOption.field === 'updatedAt' ? 'text-zinc-200' : ''}`}
+                    >
+                      <span>Modified</span>
+                      {renderSortIndicator('updatedAt')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleHeaderSort('size')}
+                      className={`flex items-center justify-end gap-1 w-16 sm:w-20 min-h-[36px] hover:text-zinc-200 transition-colors ${sortOption.field === 'size' ? 'text-zinc-200' : ''}`}
+                    >
+                      <span>Size</span>
+                      {renderSortIndicator('size')}
+                    </button>
+                    <span className="w-[76px] sm:w-[116px] md:w-[156px] text-right">Actions</span>
                   </div>
                 </div>
 
-                {/* Inline Creation Card at Top of List */}
                 {inlineCreatingType && (
                   <InlineNewItemCard
                     type={inlineCreatingType}
@@ -480,9 +725,13 @@ export const FileList: React.FC<FileListProps> = ({
                   />
                 )}
 
-                {files.map(item => (
-                  <FileItemCard
+                {files.map((item, idx) => (
+                  <div
                     key={item.id}
+                    className="animate-card-enter"
+                    style={{ animationDelay: `${Math.min(idx, 12) * 18}ms` }}
+                  >
+                  <FileItemCard
                     item={item}
                     allFiles={allFiles}
                     viewMode="list"
@@ -503,14 +752,14 @@ export const FileList: React.FC<FileListProps> = ({
                     onRenameCancel={onRenameCancel}
                     onMoveItemToFolder={onMoveItemToFolder}
                   />
+                  </div>
                 ))}
               </div>
             )}
 
             {/* GRID VIEW */}
             {viewMode === 'grid' && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2 sm:gap-3">
-                {/* Inline Creation Card at Top of Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3 sm:gap-4">
                 {inlineCreatingType && (
                   <InlineNewItemCard
                     type={inlineCreatingType}
@@ -520,9 +769,13 @@ export const FileList: React.FC<FileListProps> = ({
                   />
                 )}
 
-                {files.map(item => (
-                  <FileItemCard
+                {files.map((item, idx) => (
+                  <div
                     key={item.id}
+                    className="animate-card-enter"
+                    style={{ animationDelay: `${Math.min(idx, 16) * 20}ms` }}
+                  >
+                  <FileItemCard
                     item={item}
                     allFiles={allFiles}
                     viewMode="grid"
@@ -543,6 +796,7 @@ export const FileList: React.FC<FileListProps> = ({
                     onRenameCancel={onRenameCancel}
                     onMoveItemToFolder={onMoveItemToFolder}
                   />
+                  </div>
                 ))}
               </div>
             )}

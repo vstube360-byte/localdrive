@@ -9,12 +9,11 @@ import {
   Star, 
   MoreVertical, 
   ExternalLink, 
-  Trash2, 
-  FileCode, 
   Check,
   Eye,
   Code2,
-  Folder
+  Folder,
+  Play
 } from 'lucide-react';
 import { VFile, ViewMode } from '../types';
 import { 
@@ -49,6 +48,16 @@ interface FileItemCardProps {
   onMoveItemToFolder?: (draggedItemId: string, targetFolderId: string) => void;
 }
 
+const COLOR_TAG_CLASSES: Record<string, string> = {
+  red: 'bg-rose-500',
+  orange: 'bg-orange-500',
+  yellow: 'bg-amber-400',
+  green: 'bg-emerald-500',
+  blue: 'bg-sky-500',
+  purple: 'bg-purple-500',
+  pink: 'bg-pink-500',
+};
+
 export const FileItemCard: React.FC<FileItemCardProps> = ({
   item,
   allFiles = [],
@@ -56,23 +65,21 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
   isSelected,
   isSelectMode = false,
   isRenaming,
-  onSelect,
   onToggleSelect,
   onDoubleClick,
   onOpenInTab,
   onContextMenu,
   onToggleFavorite,
-  onDelete,
   onRenameSubmit,
   onRenameCancel,
   onMoveItemToFolder,
 }) => {
   const [renameValue, setRenameValue] = useState<string>(item.name);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
+  const [thumbnailFailed, setThumbnailFailed] = useState<boolean>(false);
   const [isDropTarget, setIsDropTarget] = useState<boolean>(false);
 
-  // Long press detection for iPadOS touch context menu
-  const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchStartPos = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -82,6 +89,7 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
   useEffect(() => {
     let active = true;
     let urlToRevoke: string | null = null;
+    setThumbnailFailed(false);
 
     if (isImage(item) && item.blob) {
       const url = URL.createObjectURL(item.blob);
@@ -119,18 +127,15 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
     }
   };
 
-  // Touch handlers for iPad long press (touch and hold)
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length !== 1) return;
     const touch = e.touches[0];
     touchStartPos.current = { x: touch.clientX, y: touch.clientY };
 
     longPressTimerRef.current = setTimeout(() => {
-      // Haptic touch feedback if device supports it
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        try { navigator.vibrate(15); } catch (_) {}
+        try { navigator.vibrate(15); } catch {}
       }
-      // Trigger context menu at touch position
       const syntheticEvent = {
         preventDefault: () => {},
         stopPropagation: () => {},
@@ -138,7 +143,7 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
         clientY: touch.clientY,
       } as unknown as React.MouseEvent;
       onContextMenu(item, syntheticEvent);
-    }, 400);
+    }, 450);
   };
 
   const handleTouchEnd = () => {
@@ -154,7 +159,6 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
       const dx = Math.abs(touch.clientX - touchStartPos.current.x);
       const dy = Math.abs(touch.clientY - touchStartPos.current.y);
       if (dx > 10 || dy > 10) {
-        // User is scrolling, cancel long press
         if (longPressTimerRef.current) {
           clearTimeout(longPressTimerRef.current);
           longPressTimerRef.current = null;
@@ -166,44 +170,69 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
   const handleCardClick = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
     if (isRenaming) return;
-
-    // Clicking the card directly opens/previews the file or enters folder without modifying selection!
+    if (isSelectMode) {
+      onToggleSelect(item, e);
+      return;
+    }
     onDoubleClick(item);
   };
 
   const handleCardDoubleClick = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    if (isRenaming) return;
     onDoubleClick(item);
   };
 
-  const renderIcon = (sizeClass = 'w-7 h-7') => {
-    if (isFolder(item)) {
-      return <Folder className={`${sizeClass} text-amber-400 fill-amber-400/20`} />;
-    }
+  const category = getFileCategory(item);
 
-    if (isZip(item)) {
-      return <Archive className={`${sizeClass} text-neutral-300`} />;
-    }
-
-    const cat = getFileCategory(item);
-    switch (cat) {
+  const getIconSurfaceClass = () => {
+    if (isFolder(item)) return 'bg-amber-500/10';
+    if (isZip(item) || category === 'archives') return 'bg-amber-500/10';
+    switch (category) {
       case 'images':
-        return <ImageIcon className={`${sizeClass} text-neutral-300`} />;
+        return 'bg-emerald-500/10';
       case 'audio':
-        return <Music className={`${sizeClass} text-neutral-300`} />;
+        return 'bg-pink-500/10';
       case 'video':
-        return <Video className={`${sizeClass} text-neutral-300`} />;
+        return 'bg-rose-500/10';
       case 'code':
-        return <Code className={`${sizeClass} text-white`} />;
-      case 'archives':
-        return <Archive className={`${sizeClass} text-neutral-300`} />;
+        return 'bg-violet-500/10';
+      case 'documents':
+        return 'bg-sky-500/10';
       default:
-        return <FileText className={`${sizeClass} text-neutral-400`} />;
+        return 'bg-zinc-800/50';
     }
   };
 
-  const childCount = isFolder(item) ? allFiles.filter(f => f.parentId === item.id && !f.trashed).length : 0;
-  const sizeOrFolderLabel = isFolder(item) ? `${childCount} item${childCount === 1 ? '' : 's'}` : formatBytes(item.size);
+  const renderIcon = (sizeClass = 'w-6 h-6') => {
+    if (isFolder(item)) {
+      return <Folder className={`${sizeClass} text-amber-400 fill-amber-400/20`} />;
+    }
+    if (isZip(item) || category === 'archives') {
+      return <Archive className={`${sizeClass} text-amber-400`} />;
+    }
+    switch (category) {
+      case 'images':
+        return <ImageIcon className={`${sizeClass} text-emerald-400`} />;
+      case 'audio':
+        return <Music className={`${sizeClass} text-pink-400`} />;
+      case 'video':
+        return <Video className={`${sizeClass} text-rose-400`} />;
+      case 'code':
+        return <Code className={`${sizeClass} text-violet-400`} />;
+      case 'documents':
+        return <FileText className={`${sizeClass} text-sky-400`} />;
+      default:
+        return <FileText className={`${sizeClass} text-zinc-400`} />;
+    }
+  };
+
+  const childCount = isFolder(item)
+    ? allFiles.filter(f => f.parentId === item.id && !f.trashed).length
+    : 0;
+  const sizeOrFolderLabel = isFolder(item)
+    ? `${childCount} ${childCount === 1 ? 'item' : 'items'}`
+    : formatBytes(item.size);
 
   const handleDragStart = (e: React.DragEvent) => {
     e.dataTransfer.setData('text/plain', item.id);
@@ -235,22 +264,16 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
     }
   };
 
-  const colorTagBadge = item.colorTag ? (
-    <span 
-      className={`w-2.5 h-2.5 rounded-full border border-black/40 shrink-0 ${
-        item.colorTag === 'red' ? 'bg-rose-500' :
-        item.colorTag === 'orange' ? 'bg-orange-500' :
-        item.colorTag === 'yellow' ? 'bg-amber-400' :
-        item.colorTag === 'green' ? 'bg-emerald-500' :
-        item.colorTag === 'blue' ? 'bg-sky-500' :
-        item.colorTag === 'purple' ? 'bg-purple-500' :
-        item.colorTag === 'pink' ? 'bg-pink-500' : 'bg-transparent'
-      }`}
-      title={`Color Tag: ${item.colorTag}`}
+  const colorTagDot = item.colorTag && COLOR_TAG_CLASSES[item.colorTag] ? (
+    <span
+      className={`w-2 h-2 rounded-full shrink-0 ${COLOR_TAG_CLASSES[item.colorTag]}`}
+      title={`Tag: ${item.colorTag}`}
     />
   ) : null;
 
-  // 1. LIST VIEW (iPad optimized touch row)
+  const hasValidThumbnail = Boolean(thumbnailUrl && !thumbnailFailed);
+
+  // 1. LIST VIEW
   if (viewMode === 'list') {
     return (
       <div
@@ -266,16 +289,15 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         onTouchMove={handleTouchMove}
-        className={`flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs select-none transition-all duration-150 ease-out cursor-pointer border min-h-[52px] active:scale-[0.97] ${
+        className={`group flex items-center justify-between px-3 py-2 rounded-lg text-xs select-none transition-colors cursor-pointer border min-h-[54px] ${
           isDropTarget
-            ? 'ring-4 ring-emerald-400/60 bg-emerald-950/60 border-emerald-400 scale-[1.03] shadow-xl'
+            ? 'ring-2 ring-emerald-400 bg-emerald-950/50 border-emerald-500/70'
             : isSelected
-            ? 'bg-neutral-800/95 text-white border-sky-500/70 shadow-md ring-1 ring-sky-500/30'
-            : 'bg-neutral-900/50 hover:bg-neutral-900 text-neutral-200 border-neutral-800 active:bg-neutral-800/80'
+            ? 'bg-zinc-800/90 text-white border-sky-500/60'
+            : 'bg-zinc-900/30 hover:bg-zinc-900 text-zinc-200 border-transparent hover:border-zinc-800'
         }`}
       >
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-          {/* Multi-select Checkbox button - click directly toggles selection */}
           <button
             id={`checkbox-item-${item.id}`}
             type="button"
@@ -283,22 +305,26 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
               e.stopPropagation();
               onToggleSelect(item, e);
             }}
-            className={`w-5 h-5 sm:w-6 sm:h-6 rounded-lg flex items-center justify-center border transition-all shrink-0 active:scale-85 ${
-              isSelected 
-                ? 'bg-sky-500 border-sky-500 text-white shadow-md shadow-sky-500/20' 
-                : 'border-neutral-700 bg-neutral-950 hover:border-neutral-500'
-            }`}
+            className="w-9 h-9 -ml-1.5 rounded-lg flex items-center justify-center shrink-0 hover:bg-zinc-800/60 transition-colors"
             title={isSelected ? 'Deselect item' : 'Select item'}
+            aria-label={isSelected ? 'Deselect item' : 'Select item'}
           >
-            {isSelected && <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3] animate-checkmark-pop" />}
+            <span className={`w-5 h-5 rounded-md flex items-center justify-center border transition-colors ${
+              isSelected
+                ? 'bg-sky-500 border-sky-500 text-white'
+                : 'border-zinc-600 bg-zinc-950'
+            }`}>
+              {isSelected && <Check className="w-3.5 h-3.5 stroke-[3] animate-checkmark-pop" />}
+            </span>
           </button>
 
-          <div className="shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-center overflow-hidden">
-            {thumbnailUrl ? (
+          <div className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center overflow-hidden ${hasValidThumbnail ? 'bg-zinc-950' : getIconSurfaceClass()}`}>
+            {hasValidThumbnail ? (
               <img
-                src={thumbnailUrl}
-                alt=""
+                src={thumbnailUrl!}
+                alt={item.name}
                 referrerPolicy="no-referrer"
+                onError={() => setThumbnailFailed(true)}
                 className="w-full h-full object-cover"
               />
             ) : (
@@ -306,7 +332,7 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
             )}
           </div>
 
-          <div className="min-w-0 flex-1 mr-1 sm:mr-2">
+          <div className="min-w-0 flex-1 mr-2">
             {isRenaming ? (
               <input
                 type="text"
@@ -315,89 +341,84 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
                 onChange={(e) => setRenameValue(e.target.value)}
                 onBlur={() => onRenameSubmit(item, renameValue.trim())}
                 onKeyDown={handleKeyDown}
-                className="px-2 py-0.5 rounded-lg bg-neutral-950 border border-neutral-400 text-xs text-white outline-none w-full max-w-sm font-mono"
+                onClick={(e) => e.stopPropagation()}
+                className="px-2 py-1 rounded-md bg-zinc-950 border border-sky-500 text-xs text-white outline-none w-full max-w-sm font-mono"
               />
             ) : (
-              <div className="flex items-center gap-1.5 min-w-0">
-                {colorTagBadge}
-                <span className="font-medium text-neutral-100 text-xs sm:text-sm truncate">{item.name}</span>
-                {isZip(item) && (
-                  <span className="px-1.5 py-0.5 text-[9px] rounded-md bg-neutral-800 text-neutral-300 border border-neutral-700 font-mono font-bold shrink-0">
-                    ZIP
-                  </span>
-                )}
+              <div className="flex items-center gap-2 min-w-0">
+                {colorTagDot}
+                <span className="font-medium text-zinc-100 text-xs sm:text-[13px] truncate">
+                  {item.name}
+                </span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Right side Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-4 text-neutral-400 shrink-0">
-          <span className="text-[11px] font-mono hidden md:inline">{formatDate(item.updatedAt)}</span>
-          <span className="w-16 sm:w-20 text-right font-mono text-[10px] sm:text-[11px] text-neutral-400 truncate">
+        {/* Right columns */}
+        <div className="flex items-center gap-2 sm:gap-4 text-zinc-400 shrink-0">
+          <span className="w-28 text-right text-xs font-mono tabular-nums text-zinc-500 hidden md:inline">
+            {formatDate(item.updatedAt)}
+          </span>
+          <span className="w-16 sm:w-20 text-right font-mono tabular-nums text-xs text-zinc-400 truncate">
             {sizeOrFolderLabel}
           </span>
 
-          <div className="flex items-center gap-0.5 sm:gap-1">
-            {/* If text/code: show edit button */}
+          <div className="flex items-center justify-end gap-0.5 sm:gap-1 min-w-[76px] sm:min-w-[116px] md:min-w-[156px]">
             {isTextOrCode(item) && (
               <button
                 id={`btn-edit-item-${item.id}`}
                 onClick={(e) => { e.stopPropagation(); onDoubleClick(item); }}
-                className="p-1.5 sm:p-2 rounded-xl text-neutral-300 hover:text-white hover:bg-neutral-800 active:bg-neutral-700 min-w-[30px] min-h-[30px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center transition-colors"
-                title="Edit in Code / Text Editor"
+                className="hidden sm:flex hover-reveal p-2 min-w-[36px] min-h-[36px] rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 items-center justify-center transition-all"
+                title="Edit file"
+                aria-label="Edit file"
               >
-                <Code2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <Code2 className="w-4 h-4" />
               </button>
             )}
 
-            {/* If image/video: show preview button */}
             {isImageOrVideo(item) && (
               <button
                 onClick={(e) => { e.stopPropagation(); onDoubleClick(item); }}
-                className="p-1.5 sm:p-2 rounded-xl text-neutral-300 hover:text-white hover:bg-neutral-800 active:bg-neutral-700 min-w-[30px] min-h-[30px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center transition-colors"
-                title="Preview Image/Video"
+                className="hidden sm:flex hover-reveal p-2 min-w-[36px] min-h-[36px] rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 items-center justify-center transition-all"
+                title="Preview"
+                aria-label="Preview"
               >
-                <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <Eye className="w-4 h-4" />
               </button>
             )}
 
-            {/* Open in Browser Tab button */}
-            <button
-              onClick={(e) => { e.stopPropagation(); onOpenInTab(item); }}
-              className="p-1.5 sm:p-2 rounded-xl text-neutral-400 hover:text-white hover:bg-neutral-800 active:bg-neutral-700 min-w-[30px] min-h-[30px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center transition-colors"
-              title="Open in Browser Tab"
-            >
-              <ExternalLink className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </button>
+            {!isFolder(item) && (
+              <button
+                onClick={(e) => { e.stopPropagation(); onOpenInTab(item); }}
+                className="hidden md:flex hover-reveal p-2 min-w-[36px] min-h-[36px] rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 items-center justify-center transition-all"
+                title="Open in new tab"
+                aria-label="Open in new tab"
+              >
+                <ExternalLink className="w-4 h-4" />
+              </button>
+            )}
 
-            {/* Favorite Star */}
             <button
               onClick={(e) => { e.stopPropagation(); onToggleFavorite(item, e); }}
-              className={`p-1.5 sm:p-2 rounded-xl min-w-[30px] min-h-[30px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center transition-colors ${
-                item.favorite ? 'text-white bg-neutral-800' : 'text-neutral-500 hover:text-white hover:bg-neutral-800'
+              className={`p-2 min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center transition-all ${
+                item.favorite
+                  ? 'text-amber-400 hover:bg-zinc-800'
+                  : 'text-zinc-500 hover-reveal hover:text-zinc-200 hover:bg-zinc-800'
               }`}
-              title={item.favorite ? 'Unstar' : 'Star'}
+              title={item.favorite ? 'Remove star' : 'Star'}
+              aria-label={item.favorite ? 'Remove star' : 'Star'}
             >
-              <Star className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${item.favorite ? 'fill-current' : ''}`} />
+              <Star className={`w-4 h-4 ${item.favorite ? 'fill-current' : ''}`} />
             </button>
 
-            {/* Direct Delete button */}
-            <button
-              onClick={(e) => { e.stopPropagation(); onDelete(item, e); }}
-              className="p-1.5 sm:p-2 rounded-xl text-neutral-400 hover:text-white hover:bg-neutral-800 active:bg-neutral-700 min-w-[30px] min-h-[30px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center transition-colors"
-              title="Delete File"
-            >
-              <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </button>
-
-            {/* More Menu */}
             <button
               onClick={(e) => { e.stopPropagation(); onContextMenu(item, e); }}
-              className="p-1.5 sm:p-2 rounded-xl text-neutral-400 hover:text-white hover:bg-neutral-800 active:bg-neutral-700 min-w-[30px] min-h-[30px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center transition-colors"
-              title="More Actions"
+              className="p-2 min-w-[36px] min-h-[36px] rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors"
+              title="More actions"
+              aria-label="More actions"
             >
-              <MoreVertical className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <MoreVertical className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -405,7 +426,7 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
     );
   }
 
-  // 2. GRID VIEW (iPadOS touch friendly visual cards)
+  // 2. GRID VIEW
   return (
     <div
       id={`file-item-${item.id}`}
@@ -420,105 +441,88 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       onTouchMove={handleTouchMove}
-      className={`relative flex flex-col justify-between p-2.5 sm:p-3.5 rounded-2xl border transition-all duration-150 ease-out select-none cursor-pointer overflow-hidden active:scale-[0.97] group ${
+      className={`group relative flex flex-col rounded-xl border transition-all duration-150 ease-out select-none cursor-pointer overflow-hidden hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.985] ${
         isDropTarget
-          ? 'ring-4 ring-emerald-400/60 bg-emerald-950/60 border-emerald-400 scale-[1.04] shadow-xl'
+          ? 'ring-2 ring-emerald-400 bg-emerald-950/40 border-emerald-500/70 scale-[1.02]'
           : isSelected
-          ? 'bg-neutral-800/95 border-sky-500/80 shadow-md ring-1 ring-sky-500/40'
-          : 'bg-neutral-900/60 hover:bg-neutral-900 active:bg-neutral-850 border-neutral-800 hover:border-neutral-700 shadow-sm'
+          ? 'bg-zinc-800/90 border-sky-500/70 ring-1 ring-sky-500/30'
+          : 'bg-zinc-900/50 hover:bg-zinc-900 border-zinc-800/80 hover:border-zinc-700'
       }`}
     >
-      {/* Top row: Checkbox + Icon + Action Buttons */}
-      <div className="flex items-start justify-between gap-1 mb-1.5 sm:mb-2">
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Multi-select Checkbox button - click directly toggles selection */}
-          <button
-            id={`checkbox-item-${item.id}`}
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleSelect(item, e);
-            }}
-            className={`w-5 h-5 sm:w-6 sm:h-6 rounded-lg flex items-center justify-center border transition-all shrink-0 active:scale-85 ${
-              isSelected 
-                ? 'bg-sky-500 border-sky-500 text-white shadow-md shadow-sky-500/20' 
-                : 'border-neutral-700 bg-neutral-950 hover:border-neutral-500'
-            }`}
-            title={isSelected ? 'Deselect item' : 'Select item'}
-          >
-            {isSelected && <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3] animate-checkmark-pop" />}
-          </button>
-
-          <div className="p-1.5 sm:p-2 rounded-xl bg-neutral-950 border border-neutral-800 shrink-0 group-hover:scale-105 transition-transform duration-200">
-            {renderIcon('w-4 h-4 sm:w-5 sm:h-5')}
+      {/* Top Preview Area */}
+      <div className={`relative w-full aspect-[4/3] overflow-hidden flex items-center justify-center ${hasValidThumbnail ? 'bg-zinc-950' : getIconSurfaceClass()}`}>
+        {hasValidThumbnail ? (
+          <>
+            <img
+              src={thumbnailUrl!}
+              alt={item.name}
+              referrerPolicy="no-referrer"
+              onError={() => setThumbnailFailed(true)}
+              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+            />
+            {isVideo(item) && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none bg-black/20">
+                <div className="w-9 h-9 rounded-full bg-black/65 backdrop-blur-sm text-white flex items-center justify-center">
+                  <Play className="w-4 h-4 fill-white ml-0.5" />
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="transition-transform duration-150 group-hover:scale-105">
+            {renderIcon('w-9 h-9 sm:w-10 sm:h-10')}
           </div>
-        </div>
+        )}
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-0.5">
-          {/* If text/code: show edit button */}
+        {/* Top-left: Checkbox with generous touch target */}
+        <button
+          id={`checkbox-item-${item.id}`}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSelect(item, e);
+          }}
+          className={`absolute top-1 left-1 w-10 h-10 rounded-lg flex items-center justify-center transition-opacity ${
+            isSelected || isSelectMode ? 'opacity-100' : 'hover-reveal'
+          }`}
+          title={isSelected ? 'Deselect item' : 'Select item'}
+          aria-label={isSelected ? 'Deselect item' : 'Select item'}
+        >
+          <span className={`w-6 h-6 rounded-md flex items-center justify-center border transition-colors shadow-sm ${
+            isSelected
+              ? 'bg-sky-500 border-sky-500 text-white'
+              : 'bg-zinc-950/80 border-zinc-500/90 text-transparent hover:border-white'
+          }`}>
+            {isSelected && <Check className="w-3.5 h-3.5 stroke-[3] animate-checkmark-pop" />}
+          </span>
+        </button>
+
+        {/* Top-right: Touch-friendly action buttons */}
+        <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
           {isTextOrCode(item) && (
             <button
               id={`grid-btn-edit-${item.id}`}
               onClick={(e) => { e.stopPropagation(); onDoubleClick(item); }}
-              className="p-1 sm:p-1.5 rounded-lg text-neutral-300 hover:text-white hover:bg-neutral-800 active:bg-neutral-700 min-w-[28px] min-h-[28px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center transition-colors"
-              title="Edit in Code / Text Editor"
+              className="hidden sm:flex hover-reveal w-9 h-9 rounded-lg bg-zinc-950/80 hover:bg-zinc-900 border border-zinc-700/70 text-zinc-200 items-center justify-center transition-all"
+              title="Edit file"
+              aria-label="Edit file"
             >
-              <Code2 className="w-3.5 h-3.5" />
+              <Code2 className="w-4 h-4" />
             </button>
           )}
-
-          {/* If image/video: show preview button */}
-          {isImageOrVideo(item) && (
-            <button
-              onClick={(e) => { e.stopPropagation(); onDoubleClick(item); }}
-              className="p-1 sm:p-1.5 rounded-lg text-neutral-300 hover:text-white hover:bg-neutral-800 active:bg-neutral-700 min-w-[28px] min-h-[28px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center transition-colors"
-              title="Preview Image/Video"
-            >
-              <Eye className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          <button
-            onClick={(e) => { e.stopPropagation(); onOpenInTab(item); }}
-            className="p-1 sm:p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 active:bg-neutral-700 min-w-[28px] min-h-[28px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center transition-colors"
-            title="Open in Browser Tab"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            onClick={(e) => { e.stopPropagation(); onDelete(item, e); }}
-            className="p-1 sm:p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 active:bg-neutral-700 min-w-[28px] min-h-[28px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center transition-colors"
-            title="Delete File"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-
           <button
             onClick={(e) => { e.stopPropagation(); onContextMenu(item, e); }}
-            className="p-1 sm:p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 active:bg-neutral-700 min-w-[28px] min-h-[28px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center transition-colors"
-            title="Options"
+            className="w-9 h-9 rounded-lg bg-zinc-950/80 hover:bg-zinc-900 border border-zinc-700/70 text-zinc-200 hover-reveal flex items-center justify-center transition-all"
+            title="More actions"
+            aria-label="More actions"
           >
-            <MoreVertical className="w-3.5 h-3.5" />
+            <MoreVertical className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Image Thumbnail */}
-      {thumbnailUrl && (
-        <div className="my-1.5 sm:my-2 h-20 sm:h-24 w-full rounded-xl overflow-hidden bg-neutral-950 border border-neutral-800 flex items-center justify-center">
-          <img
-            src={thumbnailUrl}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover transition-transform duration-200"
-          />
-        </div>
-      )}
-
-      {/* File Info */}
-      <div className="mt-1 min-w-0">
+      {/* Bottom Info */}
+      <div className="p-2.5 sm:p-3 min-w-0">
         {isRenaming ? (
           <input
             type="text"
@@ -527,21 +531,25 @@ export const FileItemCard: React.FC<FileItemCardProps> = ({
             onChange={(e) => setRenameValue(e.target.value)}
             onBlur={() => onRenameSubmit(item, renameValue.trim())}
             onKeyDown={handleKeyDown}
-            className="px-2 py-0.5 rounded-lg bg-neutral-950 border border-neutral-400 text-xs text-white outline-none w-full font-mono"
+            onClick={(e) => e.stopPropagation()}
+            className="px-2 py-0.5 rounded-md bg-zinc-950 border border-sky-500 text-xs text-white outline-none w-full font-mono"
           />
         ) : (
-          <div className="font-semibold text-xs sm:text-sm text-neutral-100 truncate mb-0.5 sm:mb-1 flex items-center gap-1.5">
-            {colorTagBadge}
-            <span className="truncate">{item.name}</span>
+          <div className="flex items-center gap-1.5 min-w-0 mb-0.5">
+            {colorTagDot}
+            <span className="font-medium text-xs sm:text-[13px] text-zinc-100 truncate flex-1">
+              {item.name}
+            </span>
+            {item.favorite && (
+              <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />
+            )}
           </div>
         )}
 
-        <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-neutral-400 font-mono">
-          <span>{sizeOrFolderLabel}</span>
-          <div className="flex items-center gap-1">
-            {item.favorite && <Star className="w-3 h-3 text-white fill-current shrink-0" />}
-            <span className="truncate">{formatDate(item.updatedAt)}</span>
-          </div>
+        <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 font-mono tabular-nums truncate">
+          <span className="shrink-0">{sizeOrFolderLabel}</span>
+          <span aria-hidden="true">·</span>
+          <span className="truncate">{formatDate(item.updatedAt)}</span>
         </div>
       </div>
     </div>

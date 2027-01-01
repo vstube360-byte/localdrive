@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { VFile, ViewMode, SortOption, FileCategory, StorageStats, ContextMenuState } from './types';
+import { VFile, ViewMode, SortOption, FileCategory, StorageStats, ContextMenuState, ColorTag } from './types';
+import { Upload, CheckCircle2 } from 'lucide-react';
+import { MotionConfig, motion, AnimatePresence } from 'motion/react';
 import { dbStorage } from './db/indexedDB';
 import { 
   getFileCategory, 
@@ -102,7 +104,7 @@ export default function App() {
   const prevWidthRef = useRef<number>(typeof window !== 'undefined' ? window.innerWidth : 1024);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      return window.innerWidth >= 768;
+      return window.innerWidth >= 1024;
     }
     return true;
   });
@@ -112,9 +114,9 @@ export default function App() {
     const handleResize = () => {
       const w = window.innerWidth;
       const prevW = prevWidthRef.current;
-      if (prevW >= 768 && w < 768) {
+      if (prevW >= 1024 && w < 1024) {
         setIsSidebarOpen(false);
-      } else if (prevW < 768 && w >= 768) {
+      } else if (prevW < 1024 && w >= 1024) {
         setIsSidebarOpen(true);
       }
       prevWidthRef.current = w;
@@ -731,7 +733,13 @@ export default function App() {
         }
         const rootFolderId = item.parentId || '__root__';
         const vsiteUrl = `/__vsite__/${rootFolderId}/${encodeURIComponent(item.name)}`;
-        window.open(vsiteUrl, '_blank');
+        const a = document.createElement('a');
+        a.href = vsiteUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
         return;
       } catch (err) {
         console.warn('Virtual web server navigation fallback to Blob URL:', err);
@@ -758,7 +766,14 @@ export default function App() {
     }
     if (blob) {
       const url = URL.createObjectURL(blob);
-      window.open(url, '_blank');
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
   };
 
@@ -1403,6 +1418,23 @@ export default function App() {
     setAllFiles(updated);
   };
 
+  // Color Tag Toggle / Assignment
+  const handleSetColorTag = async (items: VFile[], color: ColorTag) => {
+    if (items.length === 0) return;
+    const itemIds = new Set(items.map(i => i.id));
+    const now = Date.now();
+    const updated = allFiles.map(f => {
+      if (itemIds.has(f.id)) {
+        return { ...f, colorTag: color, updatedAt: now };
+      }
+      return f;
+    });
+    const changed = updated.filter(f => itemIds.has(f.id));
+    await dbStorage.saveFiles(changed);
+    setAllFiles(updated);
+    showToast(color ? `Tagged ${items.length} item${items.length === 1 ? '' : 's'} ${color}` : 'Cleared tag');
+  };
+
   // Rename
   const handleRenameSubmit = async (item: VFile, newName: string) => {
     setRenamingItemId(null);
@@ -1539,25 +1571,39 @@ export default function App() {
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div 
       id="app-root-layout"
-      className="flex h-full h-[100dvh] w-full max-w-full bg-neutral-950 text-neutral-100 overflow-hidden font-sans select-none antialiased"
+      className="flex h-full h-[100dvh] w-full max-w-full bg-zinc-950 text-zinc-100 overflow-hidden font-sans select-none antialiased"
     >
       {/* OS File Drag Over Overlay */}
+      <AnimatePresence>
       {isWindowDragOver && (
-        <div 
+        <motion.div 
+          key="window-drag"
           id="window-drag-overlay"
-          className="fixed inset-0 z-50 bg-neutral-900/80 backdrop-blur-sm border-2 border-dashed border-white flex flex-col items-center justify-center pointer-events-none animate-in fade-in duration-100"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.14 }}
+          className="fixed inset-0 z-50 bg-zinc-950/90 backdrop-blur-sm border-2 border-dashed border-sky-500/70 flex flex-col items-center justify-center pointer-events-none"
         >
-          <div className="bg-neutral-900 p-6 rounded-2xl border border-neutral-700 shadow-2xl flex flex-col items-center gap-2 text-center max-w-xs">
-            <span className="text-3xl">📥</span>
-            <h2 className="text-sm font-semibold text-neutral-100">Drop files to store offline</h2>
-            <p className="text-[11px] text-neutral-400">
+          <motion.div
+            initial={{ scale: 0.94, y: 8 }}
+            animate={{ scale: 1, y: 0 }}
+            exit={{ scale: 0.96, y: 6 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800 shadow-2xl flex flex-col items-center gap-2 text-center max-w-xs"
+          >
+            <Upload className="w-8 h-8 text-sky-400" />
+            <h2 className="text-sm font-semibold text-zinc-100">Drop files to store offline</h2>
+            <p className="text-xs text-zinc-400">
               Files are saved directly into IndexedDB.
             </p>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* iPadOS Collapsible Sidebar */}
       <Sidebar
@@ -1578,8 +1624,7 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-neutral-950">
-        {/* iPad Navbar with Sidebar toggle and Selected File Options Bar */}
+      <main className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-zinc-950">
         <Navbar
           isSidebarOpen={isSidebarOpen}
           onToggleSidebar={() => setIsSidebarOpen(prev => !prev)}
@@ -1597,30 +1642,25 @@ export default function App() {
           isOfflineLoaded={isOfflineLoaded}
           isOfflineLoading={isOfflineLoading}
           onLoadOffline={handleLoadOffline}
-          selectedItems={allFiles.filter(f => selectedIds.has(f.id))}
-          onClearSelection={() => setSelectedIds(new Set())}
-          onOpenInTab={handleOpenInTab}
-          onPreview={(item) => setPreviewFile(item)}
-          onEdit={(item) => setEditorFile(item)}
-          onRename={(item) => setRenamingItemId(item.id)}
-          onToggleFavorite={handleToggleFavorite}
-          onDownload={handleBatchDownload}
-          onZip={handleBatchZip}
-          onUnzip={handleUnzipFile}
-          onGetInfo={(item) => setPropertiesFile(item)}
-          onDelete={(items) => handleDelete(items, isTrashView)}
         />
 
-        {/* Floating Dynamic Island / Pill Toast Notification */}
+        {/* Toast Notification */}
+        <AnimatePresence>
         {toastMessage && (
-          <div 
+          <motion.div 
+            key="app-toast"
             id="app-toast-notification"
-            className="fixed bottom-6 right-6 z-50 px-4 py-3 bg-neutral-900/95 backdrop-blur-xl border border-neutral-700/80 text-white rounded-2xl shadow-2xl text-xs flex items-center gap-2.5 animate-toast-float ring-1 ring-white/10 font-medium"
+            initial={{ opacity: 0, y: 16, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+            className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-[max(1.25rem,env(safe-area-inset-right))] z-50 px-3.5 py-2.5 bg-zinc-900 border border-zinc-700/80 text-zinc-100 rounded-xl shadow-2xl text-xs flex items-center gap-2 font-medium"
           >
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{toastMessage}</span>
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
 
         {/* View Switch: 404 Error View OR Video View OR Audio Player View OR General File List */}
         {isNotFound ? (
@@ -1660,6 +1700,7 @@ export default function App() {
             allFiles={allFiles}
             viewMode={viewMode}
             sortOption={sortOption}
+            onSortChange={setSortOption}
             selectedIds={selectedIds}
             isSelectMode={isSelectMode}
             onToggleSelectMode={() => setIsSelectMode(prev => !prev)}
@@ -1668,6 +1709,12 @@ export default function App() {
             onInlineCreateCommit={handleInlineCreateCommit}
             onInlineCreateCancel={() => setInlineCreatingType(null)}
             isTrashView={isTrashView}
+            isStarredView={isStarredView}
+            isRecentView={isRecentView}
+            selectedCategory={selectedCategory}
+            searchQuery={searchQuery}
+            onClearSearch={() => setSearchQuery('')}
+            onClearSelection={() => setSelectedIds(new Set())}
             currentFolderId={currentFolderId}
             folderBreadcrumbs={folderBreadcrumbs}
             onNavigateFolder={(folderId) => { setCurrentFolderId(folderId); setSelectedIds(new Set()); }}
@@ -1725,6 +1772,8 @@ export default function App() {
       {/* IMAGE & VIDEO PREVIEW MODAL */}
       <PreviewModal
         file={previewFile}
+        items={displayedFiles}
+        onNavigate={(f) => setPreviewFile(f)}
         onClose={() => setPreviewFile(null)}
         onDelete={(f) => handleDelete([f], isTrashView)}
       />
@@ -1781,6 +1830,7 @@ export default function App() {
         onEdit={(item) => setEditorFile(item)}
         onOpenInTab={handleOpenInTab}
         onToggleFavorite={handleToggleFavorite}
+        onSetColorTag={handleSetColorTag}
         onDownload={handleBatchDownload}
         onZip={handleBatchZip}
         onUnzip={handleUnzipFile}
@@ -1796,5 +1846,6 @@ export default function App() {
         onNewFolder={() => setInlineCreatingType('folder')}
       />
     </div>
+    </MotionConfig>
   );
 }

@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
   html, body, #root {
     height: 100%;
@@ -10,7 +15,8 @@
     padding: 0;
     overflow: hidden;
     background-color: #09090b;
-    color: #f8fafc;
+    color: #f4f4f5;
+    font-family: var(--font-sans);
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
@@ -25,92 +31,40 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Keyframes for Fluid Native Animations */
 @keyframes checkmark-pop {
   0% {
-    transform: scale(0);
+    transform: scale(0.4);
     opacity: 0;
   }
-  60% {
-    transform: scale(1.35);
+  65% {
+    transform: scale(1.18);
     opacity: 1;
   }
   100% {
     transform: scale(1);
     opacity: 1;
-  }
-}
-
-@keyframes badge-bounce {
-  0% {
-    transform: scale(0.85);
-  }
-  50% {
-    transform: scale(1.25);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-@keyframes slide-down-spring {
-  0% {
-    opacity: 0;
-    transform: translateY(-16px) scale(0.96);
-  }
-  70% {
-    opacity: 1;
-    transform: translateY(3px) scale(1.01);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
   }
 }
 
 @keyframes pop-in {
   0% {
     opacity: 0;
-    transform: scale(0.92);
-  }
-  70% {
-    opacity: 1;
-    transform: scale(1.02);
+    transform: scale(0.94) translateY(-4px);
   }
   100% {
     opacity: 1;
-    transform: scale(1);
+    transform: scale(1) translateY(0);
   }
 }
 
-@keyframes shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
-}
-
-@keyframes pulse-ring {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.4);
-  }
-  50% {
-    box-shadow: 0 0 16px 3px rgba(14, 165, 233, 0.25);
-  }
-}
-
-@keyframes toast-float {
+@keyframes card-enter {
   0% {
     opacity: 0;
-    transform: translateY(20px) scale(0.92);
-  }
-  60% {
-    opacity: 1;
-    transform: translateY(-4px) scale(1.02);
+    transform: translateY(8px) scale(0.985);
   }
   100% {
     opacity: 1;
@@ -118,49 +72,88 @@
   }
 }
 
+@keyframes toast-float {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modal-backdrop-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-content-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
 .animate-checkmark-pop {
-  animation: checkmark-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-}
-
-.animate-badge-bounce {
-  animation: badge-bounce 0.24s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-}
-
-.animate-slide-down-spring {
-  animation: slide-down-spring 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: checkmark-pop 0.18s var(--ease-spring) forwards;
 }
 
 .animate-pop-in {
-  animation: pop-in 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: pop-in 0.16s var(--ease-snappy) forwards;
 }
 
-.animate-shimmer {
-  background-size: 200% 100%;
-  animation: shimmer 2.5s infinite linear;
-}
-
-.animate-pulse-ring {
-  animation: pulse-ring 2s infinite ease-in-out;
+.animate-card-enter {
+  animation: card-enter 0.22s var(--ease-snappy) both;
 }
 
 .animate-toast-float {
-  animation: toast-float 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: toast-float 0.22s var(--ease-spring) forwards;
 }
 
-/* Global Interactive Spring Physics for Every Clickable Element */
+.animate-backdrop-in {
+  animation: modal-backdrop-in 0.16s ease-out forwards;
+}
+
+.animate-modal-in {
+  animation: modal-content-in 0.2s var(--ease-spring) forwards;
+}
+
+/* Tactile press feedback for interactive controls */
 button, a, [role="button"], input[type="button"], input[type="submit"] {
-  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+  transition: transform 0.14s var(--ease-snappy), background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, color 0.15s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 button:active:not(:disabled), a:active:not(:disabled), [role="button"]:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Tabular numeral helper */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Custom scrollbars */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -185,3 +178,46 @@ button:active:not(:disabled), a:active:not(:disabled), [role="button"]:active:no
   scrollbar-width: none;
 }
 
+/* Allow text selection inside editable controls on iPad / touch */
+input, textarea, [contenteditable="true"] {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Only auto-hide card action controls on devices with true mouse hover.
+   On iPad and touchscreens they stay visible so users can tap them directly. */
+.hover-reveal {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group .hover-reveal {
+    opacity: 0;
+  }
+  .group:hover .hover-reveal,
+  .group:focus-within .hover-reveal,
+  .hover-reveal:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* Native momentum scrolling & bounce containment */
+.touch-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* Safe-area inset helpers for iPad / notched screens */
+.safe-pt {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-pb {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.safe-pl {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+.safe-pr {
+  padding-right: env(safe-area-inset-right, 0px);
+}
