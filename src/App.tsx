@@ -19,6 +19,7 @@ import {
   getStarterContentForFile,
 } from './utils/fileUtils';
 import { createZipArchive, extractZipArchive } from './utils/zipUtils';
+import { clearVideoThumbnailCache } from './utils/videoUtils';
 import { isAppOfflineLoaded, loadAppForOffline } from './serviceWorkerRegistration';
 
 import { Navbar } from './components/Navbar';
@@ -41,6 +42,10 @@ import { computeUrlFromState, parseRouteFromUrl } from './utils/routerUtils';
 export default function App() {
   // 1. Files & DB state
   const [allFiles, setAllFiles] = useState<VFile[]>([]);
+  const allFilesRef = useRef<VFile[]>([]);
+  useEffect(() => {
+    allFilesRef.current = allFiles;
+  }, [allFiles]);
   const [loading, setLoading] = useState<boolean>(true);
   const [isNotFound, setIsNotFound] = useState<boolean>(false);
   const [invalidPath, setInvalidPath] = useState<string>('');
@@ -221,8 +226,10 @@ export default function App() {
     }
     breakdown.all = totalSize;
 
+    const allActiveSize = files.reduce((sum, f) => sum + (isFolder(f) ? 0 : f.size), 0);
+
     setStorageStats({
-      usage: estimate.usage > 0 ? estimate.usage : totalSize,
+      usage: estimate.usage > 0 ? estimate.usage : allActiveSize,
       quota: estimate.quota,
       fileCount,
       categoryBreakdown: breakdown,
@@ -554,9 +561,13 @@ export default function App() {
   };
 
   const handleUpdateFile = async (updatedFile: VFile) => {
-    const newFiles = allFiles.map(f => (f.id === updatedFile.id ? updatedFile : f));
+    // Prevent late async metadata updates from resurrecting a deleted file
+    if (!allFilesRef.current.some(f => f.id === updatedFile.id)) return;
     await dbStorage.saveFile(updatedFile);
-    setAllFiles(newFiles);
+    setAllFiles(prev => {
+      if (!prev.some(f => f.id === updatedFile.id)) return prev;
+      return prev.map(f => (f.id === updatedFile.id ? updatedFile : f));
+    });
   };
 
   // Global Keyboard shortcuts (Cmd/Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V, F2, Escape)
@@ -747,6 +758,7 @@ export default function App() {
     }
 
     let blob = item.blob;
+    let resolvedAssetUrls: string[] = [];
     if (!blob && item.textContent !== undefined) {
       blob = new Blob([item.textContent], { type: item.mimeType || getMimeType(item.name) });
     }
@@ -757,7 +769,8 @@ export default function App() {
           text = await readBlobAsText(blob);
         }
         if (text) {
-          const { resolvedHtml } = await resolveHtmlRelativeAssets(text, allFiles);
+          const { resolvedHtml, blobUrls } = await resolveHtmlRelativeAssets(text, allFiles);
+          resolvedAssetUrls = blobUrls;
           blob = new Blob([resolvedHtml], { type: 'text/html;charset=utf-8' });
         }
       } catch (e) {
@@ -773,7 +786,16 @@ export default function App() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setTimeout(() => {
+        URL.revokeObjectURL(url);
+        for (const assetUrl of resolvedAssetUrls) {
+          URL.revokeObjectURL(assetUrl);
+        }
+      }, 60_000);
+    } else if (resolvedAssetUrls.length > 0) {
+      for (const assetUrl of resolvedAssetUrls) {
+        URL.revokeObjectURL(assetUrl);
+      }
     }
   };
 
@@ -1452,8 +1474,67 @@ export default function App() {
     setAllFiles(prev => prev.map(f => f.id === item.id ? updated : f));
   };
 
-  // Trash & Delete Anything with Confirmation Warnings when deleting from Bin
-  const handleDelete = async (items: VFile[], permanent = false) => {
+  // Release all in-memory references to permanently deleted files/folders
+  const purgeDeletedFromMemory = useCallback((deletedIds: Set<string>) => {
+    if (deletedIds.size === 0) return;
+
+    clearVideoThumbnailCache(deletedIds);
+
+    setAllFiles(prev => {
+      const next: VFile[] = [];
+      for (const f of prev) {
+        if (deletedIds.has(f.id)) {
+          // Drop references to large blobs/strings immediately for GC
+          f.blob = undefined;
+          f.textContent = undefined;
+        } else {
+          next.push(f);
+        }
+      }
+      allFilesRef.current = next;
+      return next;
+    });
+
+    setSelectedIds(prev => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of deletedIds) {
+        if (next.delete(id)) changed = true;
+      }
+      return changed ? next : prev;
+    });
+
+    setClipboard(prev => {
+      if (!prev) return null;
+      const remainingItems = prev.items.filter(item => !deletedIds.has(item.id));
+      if (remainingItems.length === 0) return null;
+      return remainingItems.length === prev.items.length ? prev : { ...prev, items: remainingItems };
+    });
+
+    setPreviewFile(prev => (prev && deletedIds.has(prev.id) ? null : prev));
+    setEditorFile(prev => (prev && deletedIds.has(prev.id) ? null : prev));
+    setPropertiesFile(prev => (prev && deletedIds.has(prev.id) ? null : prev));
+    setRenamingItemId(prev => (prev && deletedIds.has(prev) ? null : prev));
+    setCurrentFolderId(prev => (prev && deletedIds.has(prev) ? null : prev));
+
+    setContextMenu(prev => {
+      const targetDeleted = prev.targetItem ? deletedIds.has(prev.targetItem.id) : false;
+      const selectedDeleted = prev.selectedItems.some(i => deletedIds.has(i.id));
+      if (!targetDeleted && !selectedDeleted) return prev;
+      return {
+        isOpen: false,
+        x: 0,
+        y: 0,
+        targetItem: null,
+        selectedItems: [],
+      };
+    });
+  }, []);
+
+  // Delete permanently from IndexedDB and browser memory (with confirmation warning)
+  const handleDelete = async (items: VFile[], permanent = true) => {
+    if (items.length === 0) return;
+
     // Helper to gather all descendant item IDs for deleted folders
     const getDescendantIds = (targetIds: Set<string>, files: VFile[]): Set<string> => {
       const descendants = new Set<string>();
@@ -1474,17 +1555,21 @@ export default function App() {
     };
 
     const initialIds = new Set(items.map(i => i.id));
-    const allDescendantIds = getDescendantIds(initialIds, allFiles);
+    const allDescendantIds = getDescendantIds(initialIds, allFilesRef.current);
     const itemIds = new Set([...Array.from(initialIds), ...Array.from(allDescendantIds)]);
 
     if (permanent) {
       const count = items.length;
+      const nestedCount = allDescendantIds.size;
       const title = count === 1 
         ? `Permanently Delete "${items[0].name}"?` 
         : `Permanently Delete ${count} Items?`;
+      const nestedNote = nestedCount > 0
+        ? ` (including ${nestedCount} nested item${nestedCount === 1 ? '' : 's'})`
+        : '';
       const description = `Are you sure you want to permanently delete ${
         count === 1 ? `"${items[0].name}"` : `${count} selected items`
-      } from the Bin? This action cannot be undone and all data will be permanently wiped.`;
+      }${nestedNote}? This cannot be undone and immediately removes the data from browser storage and memory.`;
 
       setDeleteModalConfig({
         isOpen: true,
@@ -1492,19 +1577,28 @@ export default function App() {
         description,
         itemCount: count,
         onConfirm: async () => {
-          await dbStorage.deleteFiles(Array.from(itemIds));
-          const remaining = allFiles.filter(f => !itemIds.has(f.id));
-          setAllFiles(remaining);
-          setSelectedIds(new Set());
-          await updateStorageStats(remaining);
-          showToast(`Permanently deleted ${count} item${count === 1 ? '' : 's'}`);
+          try {
+            const latestFiles = allFilesRef.current;
+            const latestDesc = getDescendantIds(initialIds, latestFiles);
+            const idsToDelete = new Set([...Array.from(initialIds), ...Array.from(latestDesc)]);
+            const idList = Array.from(idsToDelete);
+
+            await dbStorage.deleteFiles(idList);
+            const remaining = latestFiles.filter(f => !idsToDelete.has(f.id));
+            purgeDeletedFromMemory(idsToDelete);
+            await updateStorageStats(remaining);
+            showToast(`Deleted ${count} item${count === 1 ? '' : 's'} from browser storage`);
+          } catch (err) {
+            console.error('Failed to permanently delete files:', err);
+            showToast('Failed to delete files from browser storage');
+          }
         },
       });
       return;
     }
 
     const now = Date.now();
-    const updated = allFiles.map(f => {
+    const updated = allFilesRef.current.map(f => {
       if (itemIds.has(f.id)) {
         return { ...f, trashed: true, trashedAt: now };
       }
@@ -1521,7 +1615,7 @@ export default function App() {
   // Restore from Trash
   const handleRestore = async (items: VFile[]) => {
     const itemIds = new Set(items.map(i => i.id));
-    const updated = allFiles.map(f => {
+    const updated = allFilesRef.current.map(f => {
       if (itemIds.has(f.id)) {
         return { ...f, trashed: false, trashedAt: undefined };
       }
@@ -1538,7 +1632,7 @@ export default function App() {
 
   // Empty Trash with Warning
   const handleEmptyTrash = async () => {
-    const trashed = allFiles.filter(f => f.trashed);
+    const trashed = allFilesRef.current.filter(f => f.trashed);
     const count = trashed.length;
     if (count === 0) {
       showToast('Bin is already empty');
@@ -1548,16 +1642,24 @@ export default function App() {
     setDeleteModalConfig({
       isOpen: true,
       title: 'Empty Entire Bin?',
-      description: `Are you sure you want to permanently delete all ${count} item${count === 1 ? '' : 's'} in the Bin? This cannot be undone and will permanently wipe local files.`,
+      description: `Are you sure you want to permanently delete all ${count} item${count === 1 ? '' : 's'} in the Bin? This cannot be undone and will permanently wipe local files from browser storage and memory.`,
       itemCount: count,
       onConfirm: async () => {
-        const ids = trashed.map(t => t.id);
-        await dbStorage.deleteFiles(ids);
-        const remaining = allFiles.filter(f => !f.trashed);
-        setAllFiles(remaining);
-        setSelectedIds(new Set());
-        await updateStorageStats(remaining);
-        showToast(`Emptied Bin (${count} items removed)`);
+        try {
+          const latestFiles = allFilesRef.current;
+          const latestTrashed = latestFiles.filter(f => f.trashed);
+          const ids = latestTrashed.map(t => t.id);
+          const idSet = new Set(ids);
+
+          await dbStorage.deleteFiles(ids);
+          const remaining = latestFiles.filter(f => !idSet.has(f.id));
+          purgeDeletedFromMemory(idSet);
+          await updateStorageStats(remaining);
+          showToast(`Emptied Bin (${ids.length} items removed from storage)`);
+        } catch (err) {
+          console.error('Failed to empty trash:', err);
+          showToast('Failed to empty Bin');
+        }
       },
     });
   };
@@ -1565,8 +1667,27 @@ export default function App() {
   // Clear Storage
   const handleClearStorage = async () => {
     await dbStorage.clearAll();
+    clearVideoThumbnailCache();
+    for (const f of allFilesRef.current) {
+      f.blob = undefined;
+      f.textContent = undefined;
+    }
+    allFilesRef.current = [];
     setAllFiles([]);
     setSelectedIds(new Set());
+    setClipboard(null);
+    setPreviewFile(null);
+    setEditorFile(null);
+    setPropertiesFile(null);
+    setRenamingItemId(null);
+    setCurrentFolderId(null);
+    setContextMenu({
+      isOpen: false,
+      x: 0,
+      y: 0,
+      targetItem: null,
+      selectedItems: [],
+    });
     await updateStorageStats([]);
   };
 
@@ -1674,9 +1795,9 @@ export default function App() {
             selectedIds={selectedIds}
             onSelectAll={handleSelectAll}
             onBatchZip={handleBatchZip}
-            onBatchDelete={(items) => handleDelete(items, false)}
+            onBatchDelete={(items) => handleDelete(items, true)}
             onUploadVideos={handleUploadFiles}
-            onDeleteVideo={(video) => handleDelete([video], false)}
+            onDeleteVideo={(video) => handleDelete([video], true)}
             onToggleFavorite={(video) => handleToggleFavorite([video])}
             onDownloadVideo={(video) => handleBatchDownload([video])}
             onOpenInTab={handleOpenInTab}
@@ -1687,9 +1808,9 @@ export default function App() {
             selectedIds={selectedIds}
             onSelectAll={handleSelectAll}
             onBatchZip={handleBatchZip}
-            onBatchDelete={(items) => handleDelete(items, false)}
+            onBatchDelete={(items) => handleDelete(items, true)}
             onUploadAudio={handleUploadFiles}
-            onDeleteAudio={(audio) => handleDelete([audio], false)}
+            onDeleteAudio={(audio) => handleDelete([audio], true)}
             onToggleFavorite={(audio) => handleToggleFavorite([audio])}
             onDownloadAudio={(audio) => handleBatchDownload([audio])}
             onOpenInTab={handleOpenInTab}
@@ -1775,7 +1896,7 @@ export default function App() {
         items={displayedFiles}
         onNavigate={(f) => setPreviewFile(f)}
         onClose={() => setPreviewFile(null)}
-        onDelete={(f) => handleDelete([f], isTrashView)}
+        onDelete={(f) => handleDelete([f], true)}
       />
 
       {/* CODE & TEXT FILE EDITOR MODAL */}

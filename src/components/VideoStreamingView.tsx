@@ -84,6 +84,64 @@ export const VideoStreamingView: React.FC<VideoStreamingViewProps> = ({
   const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
+  const cardPreviewUrlsRef = useRef<Record<string, string>>({});
+
+  // Prune deleted videos from active player, hover preview URLs, and metadata cache
+  useEffect(() => {
+    const validIds = new Set(videos.map(v => v.id));
+
+    if (activePlayingVideo && !validIds.has(activePlayingVideo.id)) {
+      if (videoElementRef.current) {
+        videoElementRef.current.pause();
+        videoElementRef.current.removeAttribute('src');
+        videoElementRef.current.load();
+      }
+      if (activeBlobUrlRef.current) {
+        URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
+      }
+      setActivePlayingVideo(null);
+      setActiveMediaUrl('');
+      setIsPlaying(false);
+    }
+
+    let revokedAny = false;
+    const nextUrls = { ...cardPreviewUrlsRef.current };
+    for (const id of Object.keys(nextUrls)) {
+      if (!validIds.has(id)) {
+        URL.revokeObjectURL(nextUrls[id]);
+        delete nextUrls[id];
+        revokedAny = true;
+      }
+    }
+    if (revokedAny) {
+      cardPreviewUrlsRef.current = nextUrls;
+      setCardPreviewUrls(nextUrls);
+    }
+
+    setMetadataMap(prev => {
+      let changed = false;
+      const next: Record<string, VideoMetadata> = {};
+      for (const id of Object.keys(prev)) {
+        if (validIds.has(id)) {
+          next[id] = prev[id];
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [videos, activePlayingVideo]);
+
+  // Revoke any remaining hover preview object URLs on unmount
+  useEffect(() => {
+    return () => {
+      for (const url of Object.values(cardPreviewUrlsRef.current)) {
+        URL.revokeObjectURL(url);
+      }
+      cardPreviewUrlsRef.current = {};
+    };
+  }, []);
 
   // Filter videos based on category filter
   const filteredVideos = useMemo(() => {
@@ -752,12 +810,26 @@ export const VideoStreamingView: React.FC<VideoStreamingViewProps> = ({
                   id={`video-card-${video.id}`}
                   onMouseEnter={() => {
                     setHoveredCardId(video.id);
-                    if (video.blob && !cardPreviewUrls[video.id]) {
+                    if (video.blob && !cardPreviewUrlsRef.current[video.id]) {
                       const url = URL.createObjectURL(video.blob);
+                      cardPreviewUrlsRef.current[video.id] = url;
                       setCardPreviewUrls((prev) => ({ ...prev, [video.id]: url }));
                     }
                   }}
-                  onMouseLeave={() => setHoveredCardId(null)}
+                  onMouseLeave={() => {
+                    setHoveredCardId(null);
+                    const url = cardPreviewUrlsRef.current[video.id];
+                    if (url) {
+                      URL.revokeObjectURL(url);
+                      delete cardPreviewUrlsRef.current[video.id];
+                      setCardPreviewUrls((prev) => {
+                        if (!prev[video.id]) return prev;
+                        const next = { ...prev };
+                        delete next[video.id];
+                        return next;
+                      });
+                    }
+                  }}
                   onClick={() => setActivePlayingVideo(video)}
                   className="group relative flex flex-col bg-neutral-900/60 hover:bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl overflow-hidden cursor-pointer shadow-sm hover:shadow-lg transition-all duration-150"
                 >
@@ -832,7 +904,7 @@ export const VideoStreamingView: React.FC<VideoStreamingViewProps> = ({
                         <button
                           onClick={() => onDeleteVideo(video)}
                           className="p-1 rounded text-neutral-500 hover:text-rose-400 hover:bg-neutral-800 transition-colors"
-                          title="Delete to Bin"
+                          title="Delete permanently"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>

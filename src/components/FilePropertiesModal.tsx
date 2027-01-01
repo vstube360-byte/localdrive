@@ -51,7 +51,18 @@ export const FilePropertiesModal: React.FC<FilePropertiesModalProps> = ({
   const [imageMeta, setImageMeta] = useState<{ width?: number; height?: number } | null>(null);
 
   useEffect(() => {
-    if (!file) return;
+    if (!file) {
+      setSelectedColor(null);
+      setNotes('');
+      setHash('');
+      setImageMeta(null);
+      setIsCalculatingHash(false);
+      return;
+    }
+
+    let active = true;
+    let imgUrlToRevoke: string | null = null;
+    let img: HTMLImageElement | null = null;
 
     setSelectedColor(file.colorTag || null);
     setNotes(file.notes || file.description || '');
@@ -64,28 +75,54 @@ export const FilePropertiesModal: React.FC<FilePropertiesModalProps> = ({
       file.blob.arrayBuffer()
         .then(buffer => crypto.subtle.digest('SHA-256', buffer))
         .then(hashBuffer => {
+          if (!active) return;
           const hashArray = Array.from(new Uint8Array(hashBuffer));
           const hex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
           setHash(hex);
           onUpdateFile({ ...file, hash: hex });
         })
-        .catch(err => console.warn('Could not compute SHA-256 hash', err))
-        .finally(() => setIsCalculatingHash(false));
+        .catch(err => {
+          if (active) console.warn('Could not compute SHA-256 hash', err);
+        })
+        .finally(() => {
+          if (active) setIsCalculatingHash(false);
+        });
+    } else {
+      setIsCalculatingHash(false);
     }
 
     // Inspect Image dimensions if image file
     if (file.blob && file.mimeType.startsWith('image/') && (!file.exif || !file.exif.width)) {
       const url = URL.createObjectURL(file.blob);
-      const img = new Image();
+      imgUrlToRevoke = url;
+      img = new Image();
       img.onload = () => {
+        URL.revokeObjectURL(url);
+        if (imgUrlToRevoke === url) imgUrlToRevoke = null;
+        if (!active || !img) return;
         const meta = { width: img.naturalWidth, height: img.naturalHeight };
         setImageMeta(meta);
         onUpdateFile({ ...file, exif: meta });
-        URL.revokeObjectURL(url);
       };
-      img.onerror = () => URL.revokeObjectURL(url);
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        if (imgUrlToRevoke === url) imgUrlToRevoke = null;
+      };
       img.src = url;
     }
+
+    return () => {
+      active = false;
+      if (img) {
+        img.onload = null;
+        img.onerror = null;
+        img.src = '';
+      }
+      if (imgUrlToRevoke) {
+        URL.revokeObjectURL(imgUrlToRevoke);
+        imgUrlToRevoke = null;
+      }
+    };
   }, [file]);
 
   if (!isOpen || !file) return null;

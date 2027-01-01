@@ -78,6 +78,26 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
 
+  // Stop and release audio object URL if active track is deleted
+  useEffect(() => {
+    if (!activeTrack) return;
+    const stillExists = audioFiles.some(a => a.id === activeTrack.id);
+    if (!stillExists) {
+      if (audioElementRef.current) {
+        audioElementRef.current.pause();
+        audioElementRef.current.removeAttribute('src');
+        audioElementRef.current.load();
+      }
+      if (activeBlobUrlRef.current) {
+        URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
+      }
+      setActiveTrack(null);
+      setActiveAudioUrl('');
+      setIsPlaying(false);
+    }
+  }, [audioFiles, activeTrack]);
+
   // Filter Audio Tracks
   const filteredAudio = useMemo(() => {
     return audioFiles.filter((a) => {
@@ -704,7 +724,7 @@ export const AudioPlayerView: React.FC<AudioPlayerViewProps> = ({
                       <button
                         onClick={() => onDeleteAudio(track)}
                         className="p-1.5 rounded-xl bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-rose-400 transition-colors"
-                        title="Delete to Bin"
+                        title="Delete permanently"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

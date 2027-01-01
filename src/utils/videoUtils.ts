@@ -1,6 +1,16 @@
 // Video metadata & thumbnail extraction utility
 const thumbnailCache = new Map<string, { thumbnail: string; duration: number; width: number; height: number }>();
 
+export function clearVideoThumbnailCache(ids?: Iterable<string>): void {
+  if (!ids) {
+    thumbnailCache.clear();
+    return;
+  }
+  for (const id of ids) {
+    thumbnailCache.delete(id);
+  }
+}
+
 export interface VideoMetadata {
   thumbnail: string;
   duration: number;

@@ -76,15 +76,12 @@ class IndexedDBStorage {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      const request = store.put(file);
 
-      request.onsuccess = () => {
-        resolve();
-      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
 
-      request.onerror = () => {
-        reject(request.error);
-      };
+      store.put(file);
     });
   }
 
@@ -97,6 +94,7 @@ class IndexedDBStorage {
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
 
       for (const file of files) {
         store.put(file);
@@ -109,20 +107,18 @@ class IndexedDBStorage {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      const request = store.delete(id);
 
-      request.onsuccess = () => {
-        resolve();
-      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
 
-      request.onerror = () => {
-        reject(request.error);
-      };
+      store.delete(id);
     });
   }
 
   async deleteFiles(ids: string[]): Promise<void> {
-    if (ids.length === 0) return;
+    const uniqueIds = Array.from(new Set(ids));
+    if (uniqueIds.length === 0) return;
     const db = await this.openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -130,8 +126,9 @@ class IndexedDBStorage {
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
 
-      for (const id of ids) {
+      for (const id of uniqueIds) {
         store.delete(id);
       }
     });
@@ -142,10 +139,12 @@ class IndexedDBStorage {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      const request = store.clear();
 
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+
+      store.clear();
     });
   }
 
