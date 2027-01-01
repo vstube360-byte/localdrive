@@ -6,6 +6,7 @@ export interface RouteState {
   isStarredView: boolean;
   isRecentView: boolean;
   isTrashView: boolean;
+  isFtpView?: boolean;
   currentFolderId: string | null;
   previewFileId: string | null;
   editorFileId: string | null;
@@ -77,7 +78,8 @@ export function computeUrlFromState(
   previewFile: VFile | null,
   editorFile: VFile | null,
   isNotFound: boolean = false,
-  invalidPath: string = ''
+  invalidPath: string = '',
+  isFtpView: boolean = false
 ): { path: string; search: string } {
   if (isNotFound && invalidPath) {
     return { path: invalidPath, search: window.location.search };
@@ -85,7 +87,9 @@ export function computeUrlFromState(
 
   let path = '/drive';
 
-  if (isTrashView) {
+  if (isFtpView) {
+    path = '/ftp';
+  } else if (isTrashView) {
     path = '/trash';
   } else if (isStarredView) {
     path = '/starred';
@@ -124,12 +128,15 @@ export function parseRouteFromUrl(allFiles: VFile[]): RouteState {
   let isStarredView = false;
   let isRecentView = false;
   let isTrashView = false;
+  let isFtpView = false;
   let currentFolderId: string | null = null;
   let isNotFound = false;
   let invalidPath = '';
 
   if (pathname === '/' || pathname === '/drive' || pathname === '/drive/') {
     // Valid root drive
+  } else if (pathname === '/ftp' || pathname === '/ftp/') {
+    isFtpView = true;
   } else if (pathname === '/trash' || pathname === '/trash/') {
     isTrashView = true;
   } else if (pathname === '/starred' || pathname === '/starred/') {
@@ -183,6 +190,7 @@ export function parseRouteFromUrl(allFiles: VFile[]): RouteState {
     isStarredView,
     isRecentView,
     isTrashView,
+    isFtpView,
     currentFolderId,
     previewFileId,
     editorFileId,

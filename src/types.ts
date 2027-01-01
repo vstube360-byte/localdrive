@@ -69,3 +69,38 @@ export interface ClipboardState {
   items: VFile[];
   action: 'copy' | 'cut';
 }
+
+export interface FtpServerProfile {
+  id: string;
+  label: string;
+  host: string;
+  port: number;
+  user: string;
+  secure: boolean;
+  startPath: string;
+}
+
+export interface FtpEntry {
+  name: string;
+  path: string;
+  type: 'file' | 'directory' | 'symlink';
+  size: number;
+  modifiedAt: number | null;
+  rawModifiedAt: string;
+  permissions: {
+    user: number;
+    group: number;
+    world: number;
+  } | null;
+}
+
+export interface FtpSessionInfo {
+  sessionId: string;
+  host: string;
+  port: number;
+  user: string;
+  secure: boolean;
+  currentDir: string;
+  label?: string;
+}
+
