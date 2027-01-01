@@ -238,8 +238,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       <input
         type="file"
-        // @ts-expect-error webkitdirectory is standard in browsers
         webkitdirectory="true"
+        // @ts-expect-error directory is a non-standard attribute for folder selection
         directory=""
         multiple
         ref={folderInputRef}
